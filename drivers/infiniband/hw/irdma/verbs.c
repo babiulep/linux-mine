@@ -530,10 +530,17 @@ static struct irdma_pbl *irdma_get_pbl(unsigned long va,
 static void irdma_clean_cqes(struct irdma_qp *iwqp, struct irdma_cq *iwcq)
 {
 	struct irdma_cq_uk *ukcq = &iwcq->sc_cq.cq_uk;
+	struct irdma_cmpl_gen *cmpl, *tmp;
 	unsigned long flags;
 
 	spin_lock_irqsave(&iwcq->lock, flags);
 	irdma_uk_clean_cq(&iwqp->sc_qp.qp_uk, ukcq);
+	list_for_each_entry_safe(cmpl, tmp, &iwcq->cmpl_generated, list) {
+		if (cmpl->cpi.qp_handle != &iwqp->sc_qp.qp_uk)
+			continue;
+		list_del(&cmpl->list);
+		kfree(cmpl);
+	}
 	spin_unlock_irqrestore(&iwcq->lock, flags);
 }
 
@@ -593,11 +600,11 @@ static void _irdma_destroy_qp(struct ib_qp *ibqp)
 
 	iwqp->sc_qp.qp_uk.destroy_pending = true;
 
+	if (!iwqp->user_mode)
+		disable_delayed_work_sync(&iwqp->dwork_flush);
+
 	if (iwqp->iwarp_state >= IRDMA_QP_STATE_IDLE)
 		irdma_modify_qp_to_err(&iwqp->sc_qp);
-
-	if (!iwqp->user_mode)
-		cancel_delayed_work_sync(&iwqp->dwork_flush);
 
 	if (!iwqp->user_mode) {
 		if (iwqp->iwscq) {
@@ -608,7 +615,7 @@ static void _irdma_destroy_qp(struct ib_qp *ibqp)
 	}
 
 	irdma_qp_rem_ref(&iwqp->ibqp);
-	if (!iwdev->rf->reset)
+	if (!iwdev->rf->reset || iwdev->roce_mode)
 		wait_for_completion(&iwqp->free_qp);
 	irdma_free_lsmm_rsrc(iwqp);
 	irdma_cqp_qp_destroy_cmd(&iwdev->rf->sc_dev, &iwqp->sc_qp);

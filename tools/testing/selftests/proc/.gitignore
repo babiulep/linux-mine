@@ -22,12 +22,12 @@
 /proc-uptime-001
 /proc-uptime-002
 /proc-pidns
+/proc-unmountable
 /proc-remove-slow-config-reader
 /proc-remove-slow-sysctl
 /proc-remove-slow-reader
 /proc-remove-mapped
 /proc-remove-slow-readlink
-/proc-unmountable
 /proc-remove-slow-writer
 /read
 /self

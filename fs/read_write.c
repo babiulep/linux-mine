@@ -1752,7 +1752,7 @@ int generic_write_check_limits(struct file *file, loff_t pos, loff_t *count)
 {
 	struct inode *inode = file->f_mapping->host;
 	loff_t max_size = inode->i_sb->s_maxbytes;
-	unsigned long limit = rlimit(RLIMIT_FSIZE);
+	u64 limit = rlimit(RLIMIT_FSIZE);
 
 	/* No file position reaches a limit above LLONG_MAX. */
 	if (limit != RLIM_INFINITY && limit <= LLONG_MAX) {

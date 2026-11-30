@@ -121,12 +121,6 @@ static void nvmet_file_io_done(struct kiocb *iocb, long ret)
 	nvmet_req_complete(req, status);
 }
 
-static void nvmet_file_io_complete(struct kiocb *iocb, long ret)
-{
-	kiocb_end_write_iter(iocb);
-	nvmet_file_io_done(iocb, ret);
-}
-
 static bool nvmet_file_check_lba_range(struct nvmet_req *req, u64 slba,
 				       u64 len, loff_t *pos)
 {
@@ -138,6 +132,12 @@ static bool nvmet_file_check_lba_range(struct nvmet_req *req, u64 slba,
 
 	*pos = pos64;
 	return true;
+}
+
+static void nvmet_file_io_complete(struct kiocb *iocb, long ret)
+{
+	kiocb_end_write_iter(iocb);
+	nvmet_file_io_done(iocb, ret);
 }
 
 static bool nvmet_file_execute_io(struct nvmet_req *req, int ki_flags)

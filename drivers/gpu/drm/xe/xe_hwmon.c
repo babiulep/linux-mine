@@ -1948,4 +1948,5 @@ void xe_hwmon_unregister(struct xe_device *xe)
 	hwmon_device_unregister(xe->hwmon->hwmon_dev);
 	xe->hwmon = NULL;
 }
+
 MODULE_IMPORT_NS("INTEL_PMT_TELEMETRY");

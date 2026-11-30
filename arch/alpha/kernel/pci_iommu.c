@@ -415,7 +415,8 @@ static void *alpha_pci_alloc_coherent(struct device *dev, size_t size,
 
 try_again:
 	/* A low-memory retry must not return the same unsuitable CMA pages. */
-	page = (gfp & GFP_DMA) ? NULL : dma_alloc_contiguous(dev, size, gfp);
+	page = (gfp & GFP_DMA) ? NULL :
+		dma_alloc_contiguous(dev, size, gfp, dev_to_node(dev));
 	if (page)
 		cpu_addr = page_address(page);
 	else

@@ -162,7 +162,7 @@ liveupdate-fixes	https://git.kernel.org/pub/scm/linux/kernel/git/liveupdate/linu
 drm-msm-fixes	https://gitlab.freedesktop.org/drm/msm.git#msm-fixes
 uml-fixes	https://git.kernel.org/pub/scm/linux/kernel/git/uml/linux.git#fixes
 fwctl-fixes	https://git.kernel.org/pub/scm/linux/kernel/git/fwctl/fwctl.git#for-rc
-devsec-tsm-fixes	https://git.kernel.org/pub/scm/linux/kernel/git/devsec/tsm.git#fixes
+tsm-fixes	https://git.kernel.org/pub/scm/linux/kernel/git/tsm/linux.git#for-rc
 drm-rust-fixes	https://gitlab.freedesktop.org/drm/rust/kernel.git#for-linux-next-fixes
 tenstorrent-dt-fixes	https://git.kernel.org/pub/scm/linux/kernel/git/tenstorrent/linux.git#tenstorrent-dt-fixes
 nfc-fixes	https://codeberg.org/linux-nfc/linux.git#for-linus
@@ -431,7 +431,7 @@ kcsan		https://git.kernel.org/pub/scm/linux/kernel/git/melver/linux.git#next
 crc		https://git.kernel.org/pub/scm/linux/kernel/git/ebiggers/linux.git#crc-next
 keys-next	https://git.kernel.org/pub/scm/linux/kernel/git/dhowells/linux-fs.git#keys-next
 fwctl		https://git.kernel.org/pub/scm/linux/kernel/git/fwctl/fwctl.git#for-next
-devsec-tsm	https://git.kernel.org/pub/scm/linux/kernel/git/devsec/tsm.git#next
+tsm		https://git.kernel.org/pub/scm/linux/kernel/git/tsm/linux.git#for-next
 hisilicon	https://github.com/hisilicon/linux-hisi.git#for-next
 device-id	https://git.kernel.org/pub/scm/linux/kernel/git/ukleinek/linux.git#device-id-rework
 kthread		https://git.kernel.org/pub/scm/linux/kernel/git/frederic/linux-dynticks.git#for-next
