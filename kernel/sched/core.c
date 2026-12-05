@@ -3342,9 +3342,9 @@ void force_compatible_cpus_allowed_ptr(struct task_struct *p)
 	alloc_cpumask_var(&new_mask, GFP_KERNEL);
 
 	/*
-	 * __migrate_task() can fail silently in the face of concurrent
-	 * offlining of the chosen destination CPU, so take the hotplug
-	 * lock to ensure that the migration succeeds.
+	 * migration_cpu_stop() can silently choose a different CPU in the face
+	 * of concurrent offlining of the chosen destination CPU, so take the
+	 * hotplug lock to ensure that the migration succeeds.
 	 */
 	cpus_read_lock();
 	if (!cpumask_available(new_mask))
