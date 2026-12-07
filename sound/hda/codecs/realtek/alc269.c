@@ -3987,6 +3987,44 @@ static void alc2xx_fixup_headset_mic(struct hda_codec *codec,
 	}
 }
 
+/* Enable headset mode while preserving UM5606WA speaker routing. */
+static void alc294_fixup_um5606wa_headset_mode(struct hda_codec *codec,
+					       const struct hda_fixup *fix,
+					       int action)
+{
+	static const struct hda_pintbl pincfgs[] = {
+		{ 0x19, 0x03a1103c },
+		{ }
+	};
+
+	if (action == HDA_FIXUP_ACT_PRE_PROBE)
+		snd_hda_apply_pincfgs(codec, pincfgs);
+
+	alc_fixup_headset_mode_no_hp_mic(codec, fix, action);
+
+	if (action == HDA_FIXUP_ACT_PROBE) {
+		hda_nid_t nid;
+
+		/* Keep the native 10 dB step, but exclude the noisy higher boosts. */
+		for (nid = 0x12; nid <= 0x13; nid++) {
+			unsigned int caps = query_amp_caps(codec, nid, HDA_INPUT);
+
+			caps &= ~AC_AMPCAP_NUM_STEPS;
+			caps |= 1 << AC_AMPCAP_NUM_STEPS_SHIFT;
+			snd_hda_override_amp_caps(codec, nid, HDA_INPUT, caps);
+		}
+
+		/* ADCs have 0.75 dB steps and 0 dB at step 23: step 55 is +24 dB. */
+		for (nid = 0x07; nid <= 0x09; nid++) {
+			unsigned int caps = query_amp_caps(codec, nid, HDA_INPUT);
+
+			caps &= ~AC_AMPCAP_NUM_STEPS;
+			caps |= 55 << AC_AMPCAP_NUM_STEPS_SHIFT;
+			snd_hda_override_amp_caps(codec, nid, HDA_INPUT, caps);
+		}
+	}
+}
+
 static void alc245_fixup_hp_spectre_x360_eu0xxx(struct hda_codec *codec,
 					  const struct hda_fixup *fix, int action)
 {
@@ -4622,6 +4660,7 @@ enum {
 	ALC233_FIXUP_MEDION_MTL_SPK,
 	ALC233_FIXUP_STARLABS_STARFIGHTER,
 	ALC294_FIXUP_BASS_SPEAKER_15,
+	ALC294_FIXUP_ASUS_UM5606WA_HEADSET_MIC,
 	ALC283_FIXUP_DELL_HP_RESUME,
 	ALC294_FIXUP_ASUS_CS35L41_SPI_2,
 	ALC274_FIXUP_HP_AIO_BIND_DACS,
@@ -7393,6 +7432,12 @@ static const struct hda_fixup alc269_fixups[] = {
 		.chained = true,
 		.chain_id = ALC269_FIXUP_LIMIT_INT_MIC_BOOST,
 	},
+	[ALC294_FIXUP_ASUS_UM5606WA_HEADSET_MIC] = {
+		.type = HDA_FIXUP_FUNC,
+		.v.func = alc294_fixup_um5606wa_headset_mode,
+		.chained = true,
+		.chain_id = ALC294_FIXUP_BASS_SPEAKER_15,
+	},
 	[ALC294_FIXUP_BASS_SPEAKER_15] = {
 		.type = HDA_FIXUP_FUNC,
 		.v.func = alc294_fixup_bass_speaker_15,
@@ -8037,7 +8082,7 @@ static const struct hda_quirk alc269_fixup_tbl[] = {
 	SND_PCI_QUIRK(0x103c, 0x8ad2, "HP EliteBook 860 16 inch G9 Notebook PC", ALC245_FIXUP_CS35L41_SPI_2_HP_GPIO_LED),
 	SND_PCI_QUIRK(0x103c, 0x8ad8, "HP 800 G9", ALC245_FIXUP_CS35L41_SPI_2_HP_GPIO_LED),
 	SND_PCI_QUIRK(0x103c, 0x8b0f, "HP Elite mt645 G7 Mobile Thin Client U81", ALC236_FIXUP_HP_MUTE_LED_MICMUTE_VREF),
-	SND_PCI_QUIRK(0x103c, 0x8b2f, "HP 255 15.6 inch G10 Notebook PC", ALC236_FIXUP_HP_MUTE_LED_COEFBIT2),
+	SND_PCI_QUIRK(0x103c, 0x8b2f, "HP 255 15.6 inch G10 Notebook PC", ALC236_FIXUP_HP_MUTE_LED_MICMUTE_GPIO),
 	SND_PCI_QUIRK(0x103c, 0x8b34, "HP 250 15.6 inch G10 Notebook PC", ALC236_FIXUP_HP_MUTE_LED_COEFBIT2),
 	SND_PCI_QUIRK(0x103c, 0x8b3a, "HP Envy 15", ALC287_FIXUP_CS35L41_I2C_2),
 	SND_PCI_QUIRK(0x103c, 0x8b3f, "HP mt440 Mobile Thin Client U91", ALC236_FIXUP_HP_GPIO_LED),
@@ -8369,7 +8414,7 @@ static const struct hda_quirk alc269_fixup_tbl[] = {
 	SND_PCI_QUIRK(0x1043, 0x1d42, "ASUS Zephyrus G14 2022", ALC289_FIXUP_ASUS_GA401),
 	SND_PCI_QUIRK(0x1043, 0x1d4e, "ASUS TM420", ALC256_FIXUP_ASUS_HPE),
 	SND_PCI_QUIRK(0x1043, 0x1da2, "ASUS UP6502ZA/ZD", ALC245_FIXUP_CS35L41_SPI_2),
-	SND_PCI_QUIRK(0x1043, 0x1df3, "ASUS UM5606WA", ALC294_FIXUP_BASS_SPEAKER_15),
+	SND_PCI_QUIRK(0x1043, 0x1df3, "ASUS UM5606WA", ALC294_FIXUP_ASUS_UM5606WA_HEADSET_MIC),
 	SND_PCI_QUIRK(0x1043, 0x1264, "ASUS UM5606KA", ALC294_FIXUP_BASS_SPEAKER_15),
 	SND_PCI_QUIRK(0x1043, 0x1e02, "ASUS UX3402ZA", ALC245_FIXUP_CS35L41_SPI_2),
 	SND_PCI_QUIRK(0x1043, 0x1e03, "ASUS ExpertBook B3402FVA", ALC256_FIXUP_ASUS_HPE),

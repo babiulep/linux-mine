@@ -4588,6 +4588,9 @@ static void task_tick_numa(struct rq *rq, struct task_struct *curr)
 	struct callback_head *work = &curr->numa_work;
 	u64 period, now;
 
+	if (!static_branch_unlikely(&sched_numa_balancing))
+		return;
+
 	/*
 	 * We don't care about NUMA placement if we don't have memory.
 	 */
@@ -8122,7 +8125,7 @@ static int choose_idle_cpu(int cpu, struct task_struct *p)
 }
 
 static void
-requeue_delayed_entity(struct cfs_rq *cfs_rq, struct sched_entity *se)
+requeue_delayed_task(struct cfs_rq *cfs_rq, struct sched_entity *se)
 {
 	/*
 	 * se->sched_delayed should imply: se->on_rq == 1.
@@ -8142,7 +8145,7 @@ requeue_delayed_entity(struct cfs_rq *cfs_rq, struct sched_entity *se)
 		cfs_rq->h_nr_queued++;
 	}
 
-	update_load_avg(cfs_rq, se, 0);
+	update_load_avg(cfs_rq_of(se), se, 0);
 	clear_delayed(se);
 }
 
@@ -8155,7 +8158,7 @@ static unsigned long enqueue_hierarchy(struct task_struct *p, int flags)
 	struct cfs_rq *cfs_rq;
 
 	/*
-	 * Accounted via requeue_delayed_entity() calling
+	 * Accounted via requeue_delayed_task() calling
 	 * clear_delayed() when delayed task wakes up.
 	 */
 	if (se->sched_delayed)
@@ -8229,7 +8232,7 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 	update_curr_eevdf(cfs_rq);
 
 	if (flags & ENQUEUE_DELAYED) {
-		requeue_delayed_entity(cfs_rq, se);
+		requeue_delayed_task(cfs_rq, se);
 		return;
 	}
 
@@ -8354,7 +8357,7 @@ static bool __dequeue_task(struct rq *rq, struct task_struct *p, int flags)
 	update_curr_eevdf(cfs_rq);
 	update_entity_lag(cfs_rq, se);
 
-	if (flags & DEQUEUE_DELAYED) {
+	if (task_delayed) {
 		WARN_ON_ONCE(!se->sched_delayed);
 	} else {
 		bool delay = task_sleep;
@@ -12274,7 +12277,7 @@ static inline void update_sg_lb_stats(struct lb_env *env,
 		sgs->group_runnable += cpu_runnable(rq);
 		sgs->sum_h_nr_running += rq->cfs.h_nr_runnable;
 
-		nr_running = rq->nr_running;
+		nr_running = rq->nr_running - cfs_h_nr_delayed(rq);
 		sgs->sum_nr_running += nr_running;
 
 		if (cpu_overutilized(i))
@@ -12961,8 +12964,9 @@ static void update_idle_cpu_scan(struct lb_env *env,
 	y = SCHED_CAPACITY_SCALE - tmp;
 
 	/* equation [2] */
-	y *= llc_weight;
+	y *= max(llc_weight, 32);
 	do_div(y, SCHED_CAPACITY_SCALE);
+	y = min_t(u64, y, llc_weight);
 	if ((int)y != sd_share->nr_idle_scan)
 		WRITE_ONCE(sd_share->nr_idle_scan, (int)y);
 }
@@ -13142,7 +13146,8 @@ static inline void calculate_imbalance(struct lb_env *env, struct sd_lb_stats *s
 			return;
 		}
 
-		if (busiest->group_weight == 1 || sds->prefer_sibling) {
+		if (busiest->group_weight == 1 || sds->prefer_sibling ||
+				sds->busiest->cores != sds->local->cores) {
 			/*
 			 * When prefer sibling, evenly spread running tasks on
 			 * groups.
@@ -15401,15 +15406,17 @@ static void task_tick_fair(struct rq *rq, struct task_struct *curr, int hrtick)
 	if (hrtick)
 		return;
 
-	if (static_branch_unlikely(&sched_numa_balancing))
-		task_tick_numa(rq, curr);
+	task_tick_core(rq, curr);
 
+	 /* If there is no SD; there is no balancing, and none of this matters */
+	if (!rcu_dereference_sched_domain(rq->sd))
+		return;
+
+	task_tick_numa(rq, curr);
 	task_tick_cache(rq, curr);
 
 	update_misfit_status(curr, rq);
 	check_update_overutilized_status(task_rq(curr));
-
-	task_tick_core(rq, curr);
 }
 
 /*

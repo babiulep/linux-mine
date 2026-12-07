@@ -931,11 +931,8 @@ int bpf_bprintf_prepare(const char *fmt, u32 fmt_size, const u64 *raw_args,
 		while (fmt[i] == '0' || fmt[i] == '+'  || fmt[i] == '-' ||
 		       fmt[i] == ' ')
 			i++;
-		if (fmt[i] >= '1' && fmt[i] <= '9') {
+		while (isdigit(fmt[i]))
 			i++;
-			while (fmt[i] >= '0' && fmt[i] <= '9')
-				i++;
-		}
 
 		if (fmt[i] == 'p') {
 			sizeof_cur_arg = sizeof(long);
@@ -1236,16 +1233,16 @@ static DEFINE_PER_CPU(struct bpf_hrtimer *, hrtimer_running);
 
 static void bpf_async_refcount_put(struct bpf_async_cb *cb);
 
-static void bpf_run_async_cb(struct bpf_prog *prog, bpf_callback_t callback_fn,
-			     struct bpf_map *map, void *key, void *value)
+static void bpf_run_async_cb(bpf_callback_t callback_fn, struct bpf_map *map, void *key,
+			     void *value)
 {
 	struct bpf_run_ctx run_ctx, *old_ctx;
-	struct bpf_timed_may_goto saved;
+	u64 old_state = READ_ONCE(current->bpf_may_goto_state);
 
 	old_ctx = bpf_set_run_ctx_prog(&run_ctx, BPF_PROG_ASYNC_CB);
-	bpf_timed_may_goto_save(prog, &saved);
+	WRITE_ONCE(current->bpf_may_goto_state, BPF_MAY_GOTO_INIT_STATE);
 	callback_fn((u64)(long)map, (u64)(long)key, (u64)(long)value, 0, 0);
-	bpf_timed_may_goto_restore(prog, &saved);
+	WRITE_ONCE(current->bpf_may_goto_state, old_state);
 	bpf_reset_run_ctx(old_ctx);
 }
 
@@ -1275,7 +1272,7 @@ static enum hrtimer_restart bpf_timer_cb(struct hrtimer *hrtimer)
 	key = map_key_from_value(map, value, &idx);
 
 	/* The return value is ignored. It need not be 0 after unwind_exit or a cancellation. */
-	bpf_run_async_cb(prog, callback_fn, map, key, value);
+	bpf_run_async_cb(callback_fn, map, key, value);
 
 	this_cpu_write(hrtimer_running, NULL);
 out:
@@ -1308,7 +1305,7 @@ static void bpf_wq_work(struct work_struct *work)
 
 	migrate_disable();
 
-	bpf_run_async_cb(prog, callback_fn, map, key, value);
+	bpf_run_async_cb(callback_fn, map, key, value);
 
 	migrate_enable();
 out:
@@ -2828,7 +2825,8 @@ __bpf_kfunc struct bpf_rb_node *bpf_rbtree_remove(struct bpf_rb_root *root,
 
 	rb_erase_cached(n, r);
 	RB_CLEAR_NODE(n);
-	WRITE_ONCE(node_internal->owner, NULL);
+	/* Ensure __bpf_rbtree_add() sees the node as unlinked. */
+	smp_store_release(&node_internal->owner, NULL);
 	return (struct bpf_rb_node *)n;
 }
 
@@ -4776,7 +4774,7 @@ static void bpf_task_work_callback(struct callback_head *cb)
 	key = (void *)map_key_from_value(ctx->map, ctx->map_val, &idx);
 
 	migrate_disable();
-	bpf_run_async_cb(ctx->prog, ctx->callback_fn, ctx->map, key, ctx->map_val);
+	bpf_run_async_cb(ctx->callback_fn, ctx->map, key, ctx->map_val);
 	migrate_enable();
 
 	bpf_task_work_ctx_reset(ctx);
@@ -5049,7 +5047,7 @@ static void bpf_rcu_run_callback(struct rcu_head *rcu)
 	smp_store_release(&rh->armed, 0);
 
 	rcu_read_lock_dont_migrate();
-	bpf_run_async_cb(prog, callback_fn, map, key, value);
+	bpf_run_async_cb(callback_fn, map, key, value);
 	rcu_read_unlock_migrate();
 
 	bpf_prog_put(prog);

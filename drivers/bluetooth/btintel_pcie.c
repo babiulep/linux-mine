@@ -922,65 +922,20 @@ static void btintel_pcie_release_mac_access(struct btintel_pcie_data *data)
 	}
 }
 
-/* btintel_pcie_yoyo_send_hcmds - Send all HCI commands configured for a timepoint */
-static void btintel_pcie_yoyo_send_hcmds(struct btintel_pcie_data *data,
-					 enum btintel_pcie_dbg_timepoint tp,
-					 bool req_locked)
+/* Send the HCI commands configured for @tp. The caller holds hdev->req_lock. */
+static void btintel_pcie_yoyo_send_hcmds_locked(struct btintel_pcie_data *data,
+						enum btintel_pcie_dbg_timepoint tp)
 {
 	struct btintel_pcie_yoyo_hcmd *hcmd;
-	struct hci_dev *hdev;
 	struct sk_buff *skb;
 	u8 plen;
 	u16 opcode;
-
-	if (!data)
-		return;
-
-	hdev = data->hdev;
-	if (!hdev)
-		return;
-
-	/* __hci_cmd_sync() requires req_lock, taken before yoyo.lock to match
-	 * the order setup established. Suspend and resume do not hold it, so
-	 * take it only when the timepoint has commands to send.
-	 */
-	if (!req_locked) {
-		bool found = false;
-
-		mutex_lock(&data->yoyo.lock);
-		if (data->yoyo.enabled) {
-			list_for_each_entry(hcmd, &data->yoyo.hcmd_list, list) {
-				if (hcmd->time_point == tp) {
-					found = true;
-					break;
-				}
-			}
-		}
-		mutex_unlock(&data->yoyo.lock);
-
-		if (!found)
-			return;
-
-		hci_req_sync_lock(hdev);
-
-		/* A closed device rejects the commands and a user channel
-		 * consumes their completion, so __hci_cmd_sync() would only
-		 * fail or time out into a controller reset.
-		 */
-		if (!test_bit(HCI_UP, &hdev->flags) ||
-		    hci_dev_test_flag(hdev, HCI_USER_CHANNEL)) {
-			bt_dev_dbg(hdev, "YoYo: hdev down or user channel, tp %u commands skipped",
-				   tp);
-			hci_req_sync_unlock(hdev);
-			return;
-		}
-	}
 
 	/* Held across __hci_cmd_sync() so cleanup cannot free entries in use */
 	mutex_lock(&data->yoyo.lock);
 	if (!data->yoyo.enabled) {
 		mutex_unlock(&data->yoyo.lock);
-		goto unlock;
+		return;
 	}
 
 	list_for_each_entry(hcmd, &data->yoyo.hcmd_list, list) {
@@ -1043,9 +998,63 @@ static void btintel_pcie_yoyo_send_hcmds(struct btintel_pcie_data *data,
 	}
 
 	mutex_unlock(&data->yoyo.lock);
-unlock:
-	if (!req_locked)
+}
+
+/* btintel_pcie_yoyo_send_hcmds - Send all HCI commands configured for a timepoint */
+static void btintel_pcie_yoyo_send_hcmds(struct btintel_pcie_data *data,
+					 enum btintel_pcie_dbg_timepoint tp,
+					 bool req_locked)
+{
+	struct btintel_pcie_yoyo_hcmd *hcmd;
+	struct hci_dev *hdev;
+	bool found = false;
+
+	if (!data)
+		return;
+
+	hdev = data->hdev;
+	if (!hdev)
+		return;
+
+	if (req_locked) {
+		btintel_pcie_yoyo_send_hcmds_locked(data, tp);
+		return;
+	}
+
+	/* __hci_cmd_sync() requires req_lock, taken before yoyo.lock to match
+	 * the order setup established. Suspend and resume do not hold it, so
+	 * take it only when the timepoint has commands to send.
+	 */
+	mutex_lock(&data->yoyo.lock);
+	if (data->yoyo.enabled) {
+		list_for_each_entry(hcmd, &data->yoyo.hcmd_list, list) {
+			if (hcmd->time_point == tp) {
+				found = true;
+				break;
+			}
+		}
+	}
+	mutex_unlock(&data->yoyo.lock);
+
+	if (!found)
+		return;
+
+	hci_req_sync_lock(hdev);
+
+	/* A closed device rejects the commands and a user channel
+	 * consumes their completion, so __hci_cmd_sync() would only
+	 * fail or time out into a controller reset.
+	 */
+	if (!test_bit(HCI_UP, &hdev->flags) ||
+	    hci_dev_test_flag(hdev, HCI_USER_CHANNEL)) {
+		bt_dev_dbg(hdev, "YoYo: hdev down or user channel, tp %u commands skipped",
+			   tp);
 		hci_req_sync_unlock(hdev);
+		return;
+	}
+
+	btintel_pcie_yoyo_send_hcmds_locked(data, tp);
+	hci_req_sync_unlock(hdev);
 }
 
 static void
@@ -5358,7 +5367,7 @@ static int btintel_pcie_probe(struct pci_dev *pdev,
 	data->log_mask = BTINTEL_PCIE_LOG_ALIVE_INTR | BTINTEL_PCIE_LOG_SX;
 	btintel_pcie_fatal_err_init(data);
 	data->pcie_alloc_init = false;
-	data->enable_ini = false;
+	data->enable_yoyo = false;
 	btintel_pcie_yoyo_init(&data->yoyo);
 	/* FLR can be invoked by echoing to debugfs path, so explicitly
 	 * initialized
@@ -5374,7 +5383,7 @@ static int btintel_pcie_probe(struct pci_dev *pdev,
 	pcie_configured = true;
 
 	pci_set_drvdata(pdev, data);
-	if (data->enable_ini) {
+	if (data->enable_yoyo) {
 		err = btintel_pcie_yoyo_load_and_parse(&data->yoyo, &pdev->dev);
 		if (err) {
 			BT_WARN("YoYo (BDF - %s): yoyo is not configured (%d)",
