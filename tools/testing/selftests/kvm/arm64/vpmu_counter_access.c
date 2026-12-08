@@ -715,7 +715,7 @@ static void test_chained_counter_overflow(enum overflow_wait wait)
 	int i;
 
 	write_pmevtypern(0, ARMV8_PMU_INCLUDE_EL2 | ARMV8_PMUV3_PERFCTR_CPU_CYCLES);
-	write_pmevtypern(1, ARMV8_PMUV3_PERFCTR_CHAIN);
+	write_pmevtypern(1, ARMV8_PMU_INCLUDE_EL2 | ARMV8_PMUV3_PERFCTR_CHAIN);
 
 	for (i = 0; i < NR_OVERFLOWS; i++) {
 		overflow_stop(CHAIN_LOW | CHAIN_HIGH);

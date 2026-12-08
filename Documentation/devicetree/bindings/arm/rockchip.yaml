@@ -84,6 +84,11 @@ properties:
           - const: armsom,cm5
           - const: rockchip,rk3576
 
+      - description: ArmSoM Forge1 board
+        items:
+          - const: armsom,forge1
+          - const: rockchip,rk3506
+
       - description: ArmSoM Sige1 board
         items:
           - const: armsom,sige1
@@ -197,6 +202,11 @@ properties:
               - alientek,dlrv1126
           - const: alientek,clrv1126f
           - const: rockchip,rv1126
+
+      - description: Alientek QuarkPi-CA2 board
+        items:
+          - const: alientek,quarkpi-ca2
+          - const: rockchip,rk3588s
 
       - description: Edgeble Neural Compute Module 2(Neu2) SoM based boards
         items:

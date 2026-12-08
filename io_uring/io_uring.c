@@ -229,7 +229,7 @@ static __cold struct io_ring_ctx *io_ring_ctx_alloc(struct io_uring_params *p)
 	int hash_bits;
 	bool ret;
 
-	ctx = kzalloc_obj(*ctx);
+	ctx = kzalloc_obj(*ctx, GFP_KERNEL_ACCOUNT);
 	if (!ctx)
 		return NULL;
 
@@ -529,11 +529,11 @@ static __cold noinline bool io_queue_deferred(struct io_ring_ctx *ctx)
 
 void __io_commit_cqring_flush(struct io_ring_ctx *ctx)
 {
-	if (ctx->int_flags & IO_RING_F_POLL_ACTIVATED)
+	if (data_race(ctx->int_flags) & IO_RING_F_POLL_ACTIVATED)
 		io_poll_wq_wake(ctx);
-	if (ctx->int_flags & IO_RING_F_OFF_TIMEOUT_USED)
+	if (data_race(ctx->int_flags) & IO_RING_F_OFF_TIMEOUT_USED)
 		io_flush_timeouts(ctx);
-	if (ctx->int_flags & IO_RING_F_HAS_EVFD)
+	if (data_race(ctx->int_flags) & IO_RING_F_HAS_EVFD)
 		io_eventfd_signal(ctx, true, false);
 }
 
@@ -1015,7 +1015,7 @@ static void io_req_complete_post(struct io_kiocb *req, unsigned issue_flags)
 	 * the submitter task context, IOPOLL protects with uring_lock. A drain
 	 * request ends the drain under uring_lock as its CQE is posted.
 	 */
-	if ((ctx->int_flags & IO_RING_F_LOCKLESS_CQ) ||
+	if ((data_race(ctx->int_flags) & IO_RING_F_LOCKLESS_CQ) ||
 	    (req->flags & (REQ_F_REISSUE | REQ_F_IO_DRAIN))) {
 defer_complete:
 		req->io_task_work.func = io_req_task_complete;
@@ -1175,6 +1175,41 @@ static inline void io_req_put_rsrc_nodes(struct io_kiocb *req)
 		io_put_rsrc_node(ctx, req->buf_node);
 }
 
+static __always_inline void io_free_batch_req(struct io_ring_ctx *ctx,
+					      struct io_kiocb *req)
+	__must_hold(&ctx->uring_lock)
+{
+	if (unlikely(req->flags & IO_REQ_CLEAN_SLOW_FLAGS)) {
+		if (req->flags & REQ_F_REISSUE) {
+			io_req_clear_flags(req, REQ_F_REISSUE);
+			io_queue_iowq(req);
+			return;
+		}
+		if (req->flags & REQ_F_REFCOUNT) {
+			/* CQE posted, the last put only frees */
+			io_req_set_flags(req, REQ_F_CQE_SKIP);
+			if (!req_ref_put_and_test(req))
+				return;
+		}
+		if ((req->flags & REQ_F_POLLED) && req->apoll) {
+			struct async_poll *apoll = req->apoll;
+
+			if (apoll->double_poll)
+				kfree(apoll->double_poll);
+			io_cache_free(&ctx->apoll_cache, apoll);
+			io_req_clear_flags(req, REQ_F_POLLED);
+		}
+		if (req->flags & IO_REQ_LINK_FLAGS)
+			io_queue_next(req);
+		if (unlikely(req->flags & IO_REQ_CLEAN_FLAGS))
+			io_clean_op(req);
+	}
+	io_put_file(req);
+	io_req_put_rsrc_nodes(req);
+	io_put_task(req);
+	io_req_add_to_cache(req, ctx);
+}
+
 static void io_free_batch_list(struct io_ring_ctx *ctx,
 			       struct io_wq_work_node *node)
 	__must_hold(&ctx->uring_lock)
@@ -1183,39 +1218,8 @@ static void io_free_batch_list(struct io_ring_ctx *ctx,
 		struct io_kiocb *req = container_of(node, struct io_kiocb,
 						    comp_list);
 
-		if (unlikely(req->flags & IO_REQ_CLEAN_SLOW_FLAGS)) {
-			if (req->flags & REQ_F_REISSUE) {
-				node = req->comp_list.next;
-				io_req_clear_flags(req, REQ_F_REISSUE);
-				io_queue_iowq(req);
-				continue;
-			}
-			if (req->flags & REQ_F_REFCOUNT) {
-				node = req->comp_list.next;
-				/* CQE posted, the last put only frees */
-				io_req_set_flags(req, REQ_F_CQE_SKIP);
-				if (!req_ref_put_and_test(req))
-					continue;
-			}
-			if ((req->flags & REQ_F_POLLED) && req->apoll) {
-				struct async_poll *apoll = req->apoll;
-
-				if (apoll->double_poll)
-					kfree(apoll->double_poll);
-				io_cache_free(&ctx->apoll_cache, apoll);
-				io_req_clear_flags(req, REQ_F_POLLED);
-			}
-			if (req->flags & IO_REQ_LINK_FLAGS)
-				io_queue_next(req);
-			if (unlikely(req->flags & IO_REQ_CLEAN_FLAGS))
-				io_clean_op(req);
-		}
-		io_put_file(req);
-		io_req_put_rsrc_nodes(req);
-		io_put_task(req);
-
 		node = req->comp_list.next;
-		io_req_add_to_cache(req, ctx);
+		io_free_batch_req(ctx, req);
 	} while (node);
 }
 
@@ -1246,6 +1250,33 @@ void __io_submit_flush_completions(struct io_ring_ctx *ctx)
 	struct io_submit_state *state = &ctx->submit_state;
 	struct io_wq_work_node *node;
 	bool drain_done = false;
+
+	/*
+	 * For a lockless CQ, nothing is visible before io_commit_cqring().
+	 * Hence the file put, CQE fill and free can be done per request in a
+	 * single pass. Drain needs the list intact after posting, leave that to
+	 * the generic path below.
+	 */
+	if ((ctx->int_flags & (IO_RING_F_LOCKLESS_CQ | IO_RING_F_DRAIN_ACTIVE)) ==
+	    IO_RING_F_LOCKLESS_CQ) {
+		node = state->compl_reqs.first;
+		INIT_WQ_LIST(&state->compl_reqs);
+		while (node) {
+			struct io_kiocb *req = container_of(node, struct io_kiocb,
+						    comp_list);
+
+			node = req->comp_list.next;
+			if (!io_req_shared(req))
+				io_req_put_file(req, true);
+			if (!(req->flags & (REQ_F_CQE_SKIP | REQ_F_REISSUE)) &&
+			    unlikely(!io_fill_cqe_req(ctx, req)))
+				io_cqe_overflow(ctx, &req->cqe, &req->big_cqe);
+			io_free_batch_req(ctx, req);
+		}
+		__io_cq_unlock_post(ctx);
+		state->cq_flush = false;
+		return;
+	}
 
 	/*
 	 * Drop the files before the CQEs are posted, so they're released by
@@ -2748,8 +2779,8 @@ static int io_validate_ext_arg(struct io_ring_ctx *ctx, unsigned flags,
 	return 0;
 }
 
-static int io_get_ext_arg(struct io_ring_ctx *ctx, unsigned flags,
-			  const void __user *argp, struct ext_arg *ext_arg)
+int io_get_ext_arg(struct io_ring_ctx *ctx, unsigned flags,
+		   const void __user *argp, struct ext_arg *ext_arg)
 {
 	const struct io_uring_getevents_arg __user *uarg = argp;
 	struct io_uring_getevents_arg arg;
@@ -2928,7 +2959,7 @@ SYSCALL_DEFINE6(io_uring_enter, unsigned int, fd, u32, to_submit,
 	if (flags & IORING_ENTER_GETEVENTS) {
 		int ret2;
 
-		if (ctx->int_flags & IO_RING_F_SYSCALL_IOPOLL) {
+		if (data_race(ctx->int_flags) & IO_RING_F_SYSCALL_IOPOLL) {
 			/*
 			 * We disallow the app entering submit/complete with
 			 * polling, but we still need to lock the ring to
@@ -2942,12 +2973,8 @@ iopoll_locked:
 				ret2 = io_iopoll_check(ctx, min_complete);
 			mutex_unlock(&ctx->uring_lock);
 		} else {
-			struct ext_arg ext_arg = { .argsz = argsz };
-
-			ret2 = io_get_ext_arg(ctx, flags, argp, &ext_arg);
-			if (likely(!ret2))
-				ret2 = io_cqring_wait(ctx, min_complete, flags,
-						      &ext_arg);
+			ret2 = io_cqring_wait(ctx, min_complete, flags, argp,
+					      argsz);
 		}
 
 		if (!ret) {

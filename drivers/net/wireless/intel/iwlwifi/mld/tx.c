@@ -129,9 +129,6 @@ void iwl_mld_tx_gp2_start(struct iwl_mld *mld)
 {
 	lockdep_assert_wiphy(mld->wiphy);
 
-	if (iwl_fw_lookup_cmd_ver(mld->fw, TX_CMD, 0) < 12)
-		return;
-
 	iwl_mld_tx_gp2_refresh(mld);
 }
 
@@ -139,9 +136,6 @@ void iwl_mld_tx_gp2_start(struct iwl_mld *mld)
 void iwl_mld_tx_gp2_stop(struct iwl_mld *mld)
 {
 	lockdep_assert_wiphy(mld->wiphy);
-
-	if (iwl_fw_lookup_cmd_ver(mld->fw, TX_CMD, 0) < 12)
-		return;
 
 	wiphy_delayed_work_cancel(mld->wiphy, &mld->tx_gp2.wk);
 
@@ -874,9 +868,6 @@ iwl_mld_get_tx_queue_id(struct iwl_mld *mld, struct ieee80211_txq *txq,
 		return iwl_mld_nan_get_mgmt_queue(mld, info->control.vif);
 	case NL80211_IFTYPE_NAN_DATA:
 		WARN_ON(!ieee80211_is_data(fc));
-
-		if (!iwl_mld_nan_use_nan_stations(mld))
-			break;
 
 		mld_vif = iwl_mld_vif_from_mac80211(info->control.vif);
 		return mld_vif->nan.mcast_data_sta.queue_id;

@@ -1422,13 +1422,34 @@ static void iwl_mld_decode_uhr_usig_non_tb(struct iwl_mld_rx_phy_data *phy_data,
 {
 	__le32 usig_a1 = phy_data->ntfy->sigs.uhr.usig_a1;
 	__le32 usig_a2 = phy_data->ntfy->sigs.uhr.usig_a2_uhr;
+	u8 ppdu_type = le32_get_bits(usig_a2, OFDM_RX_FRAME_UHR_PPDU_TYPE);
+	bool usig1_validate_ok;
 
-	IWL_MLD_ENC_USIG_VALUE_MASK(usig, usig_a1,
-				    OFDM_RX_FRAME_EHT_USIG1_DISREGARD,
-				    IEEE80211_RADIOTAP_UHR_USIG1_MU_B20_B24_DISREGARD);
-	IWL_MLD_ENC_USIG_VALUE_MASK(usig, usig_a1,
-				    OFDM_RX_FRAME_EHT_USIG1_VALIDATE,
-				    IEEE80211_RADIOTAP_UHR_USIG1_MU_B25_VALIDATE);
+	/* Use BSS 2 color if it is valid, otherwise copy the validate bit */
+	if (!le32_get_bits(usig_a1, OFDM_RX_FRAME_ENHANCED_WIFI_UL_FLAG) &&
+	    !le32_get_bits(usig_a2, OFDM_RX_FRAME_UHR_COBF_CSR_DISABLE) &&
+	    (ppdu_type == 1 || ppdu_type == 2)) {
+		IWL_MLD_ENC_USIG_VALUE_MASK(
+			usig, phy_data->ntfy->sigs.uhr.usig_a1_uhr,
+			OFDM_RX_FRAME_UHR_BSS_COLOR2,
+			IEEE80211_RADIOTAP_UHR_USIG1_MU_BSS_COLOR_2);
+
+		usig1_validate_ok = true;
+	} else {
+		IWL_MLD_ENC_USIG_VALUE_MASK(usig, usig_a1,
+					    OFDM_RX_FRAME_EHT_USIG1_DISREGARD,
+					    IEEE80211_RADIOTAP_UHR_USIG1_MU_B20_B24_DISREGARD);
+
+		IWL_MLD_ENC_USIG_VALUE_MASK(
+			usig, usig_a1,
+			OFDM_RX_FRAME_EHT_USIG1_VALIDATE,
+			IEEE80211_RADIOTAP_UHR_USIG1_MU_B25_VALIDATE);
+
+		usig1_validate_ok =
+			le32_get_bits(usig_a1,
+				      OFDM_RX_FRAME_EHT_USIG1_VALIDATE);
+	}
+
 	IWL_MLD_ENC_USIG_VALUE_MASK(usig, usig_a2,
 				    OFDM_RX_FRAME_UHR_PPDU_TYPE,
 				    IEEE80211_RADIOTAP_UHR_USIG2_MU_B0_B1_PPDU_TYPE);
@@ -1448,7 +1469,7 @@ static void iwl_mld_decode_uhr_usig_non_tb(struct iwl_mld_rx_phy_data *phy_data,
 				    OFDM_RX_FRAME_UHR_SIG_SYM_NUM,
 				    IEEE80211_RADIOTAP_UHR_USIG2_MU_B11_B15_UHR_SIG_SYMBOLS);
 
-	if (le32_get_bits(usig_a1, OFDM_RX_FRAME_EHT_USIG1_VALIDATE) &&
+	if (usig1_validate_ok &&
 	    le32_get_bits(usig_a2, OFDM_RX_FRAME_UHR_USIG2_VALIDATE_B8))
 		usig->common |= cpu_to_le32(IEEE80211_RADIOTAP_EHT_USIG_COMMON_VALIDATE_BITS_OK);
 
@@ -1749,7 +1770,8 @@ static void iwl_mld_decode_uhr_non_tb(struct iwl_mld_rx_phy_data *phy_data,
 						   OFDM_RX_FRAME_UHR_STA_RU),
 				     true);
 
-	if (!phy_data->with_data)
+	if (!le32_get_bits(phy_data->ntfy->sigs.uhr.b2,
+			   OFDM_RX_FRAME_UHR_USER_FIELD_CRC_OK))
 		return;
 
 	uhr->user[0].known |= cpu_to_le32(IEEE80211_RADIOTAP_UHR_USER_KNOWN_STA_ID);
@@ -1836,6 +1858,7 @@ static void iwl_mld_decode_uhr_phy_data(struct iwl_mld_rx_phy_data *phy_data,
 	u32 rate_n_flags = phy_data->rate_n_flags;
 	u32 he_type = rate_n_flags & RATE_MCS_HE_TYPE_MSK;
 	struct ieee80211_radiotap_uhr *uhr;
+	bool has_user_info;
 	size_t uhr_len;
 
 	if (he_type == RATE_MCS_HE_TYPE_UHR_ELR) {
@@ -1843,8 +1866,13 @@ static void iwl_mld_decode_uhr_phy_data(struct iwl_mld_rx_phy_data *phy_data,
 		return;
 	}
 
-	/* space for one user_info if we captured data */
-	uhr_len = struct_size(uhr, user, (phy_data->with_data ? 1 : 0));
+	/* space for one user_info if valid or data was captured */
+	has_user_info =
+		(he_type != RATE_MCS_HE_TYPE_TRIG) &&
+		le32_get_bits(phy_data->ntfy->sigs.uhr.b2,
+			      OFDM_RX_FRAME_UHR_USER_FIELD_CRC_OK);
+	uhr_len = struct_size(uhr, user,
+			      (phy_data->with_data || has_user_info ? 1 : 0));
 
 	uhr = iwl_mld_radiotap_put_tlv(skb, IEEE80211_RADIOTAP_UHR, uhr_len);
 
@@ -1853,11 +1881,59 @@ static void iwl_mld_decode_uhr_phy_data(struct iwl_mld_rx_phy_data *phy_data,
 						      RATE_MCS_HE_GI_LTF_MSK),
 					 IEEE80211_RADIOTAP_UHR_DATA0_GI_LTF_SIZE);
 
-	if (phy_data->with_data) {
+	if (has_user_info) {
 		uhr->user[0].known |=
 			cpu_to_le32(IEEE80211_RADIOTAP_UHR_USER_KNOWN_MCS |
-				    IEEE80211_RADIOTAP_UHR_USER_KNOWN_NSS |
-				    IEEE80211_RADIOTAP_UHR_USER_KNOWN_BF |
+				    IEEE80211_RADIOTAP_UHR_USER_KNOWN_2X_LDPC |
+				    IEEE80211_RADIOTAP_UHR_USER_KNOWN_CODING);
+
+		if (phy_data->with_data)
+			uhr->user[0].known |=
+				cpu_to_le32(IEEE80211_RADIOTAP_UHR_USER_KNOWN_USER_CAPTURED);
+
+		uhr->user[0].info |=
+			le32_encode_bits(u32_get_bits(rate_n_flags,
+						      RATE_MCS_CODE_MSK),
+					 IEEE80211_RADIOTAP_UHR_USER_INFO_MCS);
+
+		if (le32_get_bits(phy_data->ntfy->sigs.uhr.b2,
+				  OFDM_RX_FRAME_UHR_IS_MU_MIMO_USER_FIELD)) {
+			uhr->user[0].known |=
+				cpu_to_le32(IEEE80211_RADIOTAP_UHR_USER_KNOWN_SPATIAL_CONFIG);
+
+			uhr->user[0].info |=
+				LE32_DEC_ENC(phy_data->ntfy->sigs.uhr.b2,
+					     OFDM_RX_FRAME_UHR_SPATIAL_CONFIG,
+					     IEEE80211_RADIOTAP_UHR_USER_INFO_SPATIAL_CONFIG);
+		} else {
+			uhr->user[0].known |=
+				cpu_to_le32(IEEE80211_RADIOTAP_UHR_USER_KNOWN_NSS |
+					    IEEE80211_RADIOTAP_UHR_USER_KNOWN_BF);
+
+			uhr->user[0].info |=
+				le32_encode_bits(u32_get_bits(rate_n_flags,
+							      RATE_MCS_NSS_MSK),
+						 IEEE80211_RADIOTAP_UHR_USER_INFO_NSS);
+			if (rate_n_flags & RATE_MCS_BF_MSK)
+				uhr->user[0].info |=
+					cpu_to_le32(IEEE80211_RADIOTAP_UHR_USER_INFO_BF);
+		}
+
+		uhr->user[0].info |=
+			LE32_DEC_ENC(phy_data->ntfy->sigs.uhr.b2,
+				     OFDM_RX_FRAME_UHR_2XLDPC,
+				     IEEE80211_RADIOTAP_UHR_USER_INFO_2X_LDPC);
+
+		if (rate_n_flags & RATE_MCS_LDPC_MSK)
+			uhr->user[0].info |=
+				cpu_to_le32(IEEE80211_RADIOTAP_UHR_USER_INFO_CODING);
+	} else if (phy_data->with_data) {
+		/*
+		 * This will be a TB based frame, which we are sniffing based
+		 * on the trigger information.
+		 */
+		uhr->user[0].known |=
+			cpu_to_le32(IEEE80211_RADIOTAP_UHR_USER_KNOWN_MCS |
 				    IEEE80211_RADIOTAP_UHR_USER_KNOWN_2X_LDPC |
 				    IEEE80211_RADIOTAP_UHR_USER_KNOWN_CODING |
 				    IEEE80211_RADIOTAP_UHR_USER_KNOWN_USER_CAPTURED);
@@ -1866,18 +1942,10 @@ static void iwl_mld_decode_uhr_phy_data(struct iwl_mld_rx_phy_data *phy_data,
 			le32_encode_bits(u32_get_bits(rate_n_flags,
 						      RATE_MCS_CODE_MSK),
 					 IEEE80211_RADIOTAP_UHR_USER_INFO_MCS);
-		uhr->user[0].info |=
-			le32_encode_bits(u32_get_bits(rate_n_flags,
-						      RATE_MCS_NSS_MSK),
-					 IEEE80211_RADIOTAP_UHR_USER_INFO_NSS);
 
 		if (phy_data->phy_info & IWL_RX_MPDU_PHY_2X_LDPC)
 			uhr->user[0].info |=
 				cpu_to_le32(IEEE80211_RADIOTAP_UHR_USER_INFO_2X_LDPC);
-
-		if (rate_n_flags & RATE_MCS_BF_MSK)
-			uhr->user[0].info |=
-				cpu_to_le32(IEEE80211_RADIOTAP_UHR_USER_INFO_BF);
 
 		if (rate_n_flags & RATE_MCS_LDPC_MSK)
 			uhr->user[0].info |=
@@ -2421,7 +2489,6 @@ static int iwl_mld_rx_mgmt_prot(struct ieee80211_link_sta *link_sta,
 	struct iwl_mld_link *link;
 	struct wireless_dev *wdev;
 	struct iwl_mld_sta *mld_sta;
-	struct iwl_mld_vif *mld_vif;
 	u8 keyidx;
 	struct ieee80211_key_conf *key;
 	const u8 *frame = (void *)hdr;
@@ -2445,7 +2512,6 @@ static int iwl_mld_rx_mgmt_prot(struct ieee80211_link_sta *link_sta,
 		return -1;
 
 	mld_sta = iwl_mld_sta_from_mac80211(link_sta->sta);
-	mld_vif = iwl_mld_vif_from_mac80211(mld_sta->vif);
 
 	/* key mismatch - will also report !MIC_OK but we shouldn't count it */
 	if (!(mpdu_status & IWL_RX_MPDU_STATUS_KEY_VALID))
@@ -2458,7 +2524,7 @@ static int iwl_mld_rx_mgmt_prot(struct ieee80211_link_sta *link_sta,
 		return 0;
 	}
 
-	link = rcu_dereference(mld_vif->link[link_sta->link_id]);
+	link = iwl_mld_link_from_mac80211(link_sta->link_conf);
 	if (WARN_ON_ONCE(!link))
 		return -1;
 

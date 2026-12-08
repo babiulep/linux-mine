@@ -1939,6 +1939,13 @@ void iwl_trans_pcie_op_mode_enter(struct iwl_trans *trans)
 	/* free all first - we might be reconfigured for a different size */
 	iwl_pcie_free_rbs_pool(trans);
 
+	/* a sub-page sized RB would have to be bounced */
+	if (trans->conf.rx_buf_size == IWL_AMSDU_2K &&
+	    trans_pcie->pci_dev->untrusted) {
+		IWL_DEBUG_INFO(trans, "untrusted device, using 4k RBs\n");
+		trans->conf.rx_buf_size = IWL_AMSDU_4K;
+	}
+
 	trans_pcie->rx_page_order =
 		iwl_trans_get_rb_size_order(trans->conf.rx_buf_size);
 	trans_pcie->rx_buf_bytes =
@@ -3799,6 +3806,9 @@ iwl_trans_pcie_alloc(struct pci_dev *pdev,
 		trans_pcie->supported_dma_mask = (u32)DMA_BIT_MASK(11);
 
 	info->max_skb_frags = IWL_TRANS_PCIE_MAX_FRAGS(trans_pcie);
+
+	info->rx_split_rb =
+		trans->mac_cfg->device_family >= IWL_DEVICE_FAMILY_AX210;
 
 	trans_pcie->txqs.tso_hdr_page = alloc_percpu(struct iwl_tso_hdr_page);
 	if (!trans_pcie->txqs.tso_hdr_page) {

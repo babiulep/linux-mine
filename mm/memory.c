@@ -4006,17 +4006,8 @@ static inline void wp_page_reuse(struct vm_fault *vmf, struct folio *folio)
 
 	VM_BUG_ON(!(vmf->flags & FAULT_FLAG_WRITE));
 	VM_WARN_ON(is_zero_pfn(pte_pfn(vmf->orig_pte)));
-
-	if (folio) {
-		VM_BUG_ON(folio_test_anon(folio) &&
-			  !PageAnonExclusive(vmf->page));
-		/*
-		 * Clear the folio's cpupid information as the existing
-		 * information potentially belongs to a now completely
-		 * unrelated process.
-		 */
-		folio_xchg_last_cpupid(folio, (1 << LAST_CPUPID_SHIFT) - 1);
-	}
+	VM_WARN_ON_ONCE(folio && folio_test_anon(folio) &&
+			!PageAnonExclusive(vmf->page));
 
 	flush_cache_page(vma, vmf->address, pte_pfn(vmf->orig_pte));
 	entry = pte_mkyoung(vmf->orig_pte);
@@ -5644,7 +5635,7 @@ static vm_fault_t do_anonymous_page(struct vm_fault *vmf)
 	if (IS_ERR(folio))
 		return 0;
 	if (!folio)
-		goto oom;
+		return VM_FAULT_OOM;
 
 	nr_pages = folio_nr_pages(folio);
 	addr = ALIGN_DOWN(vmf->address, nr_pages * PAGE_SIZE);
@@ -5686,8 +5677,6 @@ unlock:
 release:
 	folio_put(folio);
 	goto unlock;
-oom:
-	return VM_FAULT_OOM;
 }
 
 /*
