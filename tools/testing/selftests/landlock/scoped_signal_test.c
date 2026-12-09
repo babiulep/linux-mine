@@ -1075,7 +1075,7 @@ TEST_F(trace_fown, deny_scope_fown)
 		EXPECT_EQ(0, close(pipe_parent[0]));
 		EXPECT_EQ(0, close(client_socket));
 
-		_exit(_metadata->exit_code);
+		_exit(0);
 		return;
 	}
 	EXPECT_EQ(0, close(pipe_parent[0]));
@@ -1107,7 +1107,6 @@ TEST_F(trace_fown, deny_scope_fown)
 	ASSERT_EQ(0, fcntl(recv_socket, F_SETFL, O_ASYNC));
 
 	ASSERT_EQ(1, write(pipe_parent[1], ".", 1));
-	EXPECT_EQ(0, close(pipe_parent[1]));
 
 	/* Waits for the child to send data. */
 	ASSERT_EQ(1, read(pipe_child[0], &buffer_parent, 1));

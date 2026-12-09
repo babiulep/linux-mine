@@ -921,6 +921,7 @@ struct capture_control {
 	 * original allocation order so prep_new_page() is consistent.
 	 */
 	int order;
+	unsigned int alloc_flags;
 	struct page *page;
 };
 
@@ -1236,19 +1237,19 @@ extern struct workqueue_struct *mm_percpu_wq;
 
 #ifdef CONFIG_ARCH_WANT_BATCHED_UNMAP_TLB_FLUSH
 void try_to_unmap_flush(void);
-void try_to_unmap_flush_dirty(void);
 bool try_to_unmap_flush_pending(void);
+void try_to_unmap_flush_dirty(void);
 void flush_tlb_batched_pending(struct mm_struct *mm);
 #else
 static inline void try_to_unmap_flush(void)
 {
 }
-static inline void try_to_unmap_flush_dirty(void)
-{
-}
 static inline bool try_to_unmap_flush_pending(void)
 {
 	return false;
+}
+static inline void try_to_unmap_flush_dirty(void)
+{
 }
 static inline void flush_tlb_batched_pending(struct mm_struct *mm)
 {

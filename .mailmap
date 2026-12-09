@@ -406,10 +406,6 @@ Huacai Chen <chenhuacai@kernel.org> <chenhc@lemote.com>
 Huacai Chen <chenhuacai@kernel.org> <chenhuacai@loongson.cn>
 Hugo Villeneuve <hugo@hugovil.com> <hvilleneuve@dimonoff.com>
 Ian Ray <ian.ray@gehealthcare.com> <ian.ray@ge.com>
-Icenowy Zheng <uwu@icenowy.me> <zhengxingda@iscas.ac.cn>
-Icenowy Zheng <uwu@icenowy.me> <icenowy@aosc.io>
-Icenowy Zheng <uwu@icenowy.me> <icenowy@aosc.xyz>
-Icenowy Zheng <uwu@icenowy.me> <icenowy@sipeed.com>
 Ignat Korchagin <ignat@linux.win> <ignat@cloudflare.com>
 Igor Korotin <igor.korotin@linux.dev> <igor.korotin.linux@gmail.com>
 Ike Panhc <ikepanhc@gmail.com> <ike.pan@canonical.com>
@@ -537,7 +533,6 @@ Kang Yang <kang.yang@oss.qualcomm.com> <quic_kangyang@quicinc.com>
 Karthikeyan Periyasamy <karthikeyan.periyasamy@oss.qualcomm.com> <periyasa@codeaurora.org>
 Karthikeyan Periyasamy <karthikeyan.periyasamy@oss.qualcomm.com> <quic_periyasa@quicinc.com>
 Kathiravan T <quic_kathirav@quicinc.com> <kathirav@codeaurora.org>
-Kavita Kavita <kavita.kavita@oss.qualcomm.com> <quic_kkavita@quicinc.com>
 Kay Sievers <kay.sievers@vrfy.org>
 Kees Cook <kees@kernel.org> <kees.cook@canonical.com>
 Kees Cook <kees@kernel.org> <keescook@chromium.org>
@@ -878,8 +873,8 @@ Sachin P Sant <ssant@in.ibm.com>
 Sai Prakash Ranjan <quic_saipraka@quicinc.com> <saiprakash.ranjan@codeaurora.org>
 Sai Teja Aluvala <aluvala.sai.teja@intel.com> <quic_saluvala@quicinc.com>
 Sakari Ailus <sakari.ailus@linux.intel.com> <sakari.ailus@iki.fi>
-Sam Protsenko <semen.protsenko@linaro.org>
-Sam Protsenko <semen.protsenko@linaro.org> <semen.protsenko@globallogic.com>
+Sam Protsenko <joe.skb7@gmail.com> <semen.protsenko@linaro.org>
+Sam Protsenko <joe.skb7@gmail.com> <semen.protsenko@globallogic.com>
 Sam Ravnborg <sam@mars.ravnborg.org>
 Samuel Kayode <samkay014@gmail.com> <samuel.kayode@savoirfairelinux.com>
 Sankeerth Billakanti <quic_sbillaka@quicinc.com> <sbillaka@codeaurora.org>

@@ -6,14 +6,18 @@
 #include <linux/kvm.h>
 #include <linux/kvm_types.h>
 #include <linux/kvm_host.h>
+#include <linux/rcupdate.h>
 #include <linux/cleanup.h>
 #include <linux/fpu.h>
 #include <linux/bitfield.h>
 
 #include <asm/access-regs.h>
 #include <asm/aef.h>
+#include <asm/irq.h>
+#include <asm/nmi.h>
 
 #include <arm64/kvm_emulate.h>
+#include <arm64/esr.h>
 #include <arm64/sysreg.h>
 #include <arm64/sys_regs.h>
 
@@ -425,23 +429,56 @@ int kvm_vm_ioctl_irq_line(struct kvm *kvm, struct kvm_irq_level *irq_level,
 	return -EINVAL;
 }
 
-static noinstr void arm_vcpu_enter_exit(phys_addr_t sae_block)
+static noinstr void kvm_sae_exit_handler(unsigned long v)
+{
+	struct kvm_vcpu *vcpu = (struct kvm_vcpu *)v;
+
+	WRITE_ONCE(vcpu->mode, OUTSIDE_GUEST_MODE);
+}
+
+static noinstr void
+kvm_sae_backup_mcck_info(void *v, struct mcck_volatile_info *mcck_info)
+{
+	struct kvm_vcpu *vcpu = v;
+
+	vcpu->arch.mcck_info = *mcck_info;
+}
+
+static u64 mci_to_esr(union mci mci)
+{
+	/* for now, as a reasonable approximation, consider any host
+	 * machine check during arm64 guest execution a fatal uncontainable
+	 * event for the arm64 guest.
+	 */
+	return ESR_ELx_AET_UEU | ESR_ELx_FSC_SERROR;
+}
+
+static void reinject_mcck(struct kvm_vcpu *vcpu)
+{
+	struct mcck_volatile_info *mcck;
+	union mci mci;
+	u64 esr;
+
+	mcck = &vcpu->arch.mcck_info;
+	mci.val = mcck->mcic;
+
+	if (!mcck->mcic)
+		return;
+
+	esr = mci_to_esr(mci);
+
+	memset(mcck, 0, sizeof(*mcck));
+
+	kvm_inject_serror_esr(vcpu, esr);
+}
+
+static noinstr void arm_vcpu_enter_exit(struct kvm_sae_block *sae_block,
+					struct kvm_vcpu *vcpu)
 {
 	guest_timing_enter_irqoff();
 	guest_state_enter_irqoff();
 
-	/*
-	 * External interrupts may occur while the SAE instruction is executing
-	 * and must preempt guest execution to maintain responsiveness of the
-	 * host.
-	 *
-	 * As a temporary workaround, run SAE with interrupts enabled so that any
-	 * interrupt is taken via the normal host interrupt path rather than
-	 * being subsumed inside the SAE window.
-	 */
-	raw_local_irq_enable();
-	sae(sae_block);
-	raw_local_irq_disable();
+	sae(virt_to_phys(sae_block), sae_block, vcpu);
 
 	guest_state_exit_irqoff();
 	guest_timing_exit_irqoff();
@@ -494,6 +531,9 @@ int kvm_arch_vcpu_ioctl_run(struct kvm_vcpu *vcpu)
 		if (ret > 0)
 			ret = check_vcpu_requests(vcpu);
 
+		if (ret > 0)
+			reinject_mcck(vcpu);
+
 		vcpu->arch.sae_block.icptr = 0;
 
 		local_irq_disable();
@@ -522,12 +562,19 @@ int kvm_arch_vcpu_ioctl_run(struct kvm_vcpu *vcpu)
 		_vcpu_write_sys_reg(vcpu, vcpu->arch.ctxt.elr_el1, SYS_ELR_EL1);
 		_vcpu_write_sys_reg(vcpu, vcpu->arch.ctxt.spsr_el1, SYS_SPSR_EL1);
 
-		arm_vcpu_enter_exit(virt_to_phys(&vcpu->arch.sae_block));
+		arm_vcpu_enter_exit(&vcpu->arch.sae_block, vcpu);
 
 		vcpu->arch.ctxt.elr_el1 = _vcpu_read_sys_reg(vcpu, SYS_ELR_EL1);
 		vcpu->arch.ctxt.spsr_el1 = _vcpu_read_sys_reg(vcpu, SYS_SPSR_EL1);
 
-		vcpu->mode = OUTSIDE_GUEST_MODE;
+		/* Cleared by hardware once the guest takes the vSError. */
+		if (vcpu->arch.hcr_el2 & HCR_EL2_VSE) {
+			vcpu->arch.hcr_el2 &= ~HCR_EL2_VSE;
+			vcpu->arch.hcr_el2 |= vcpu_read_host_sys_reg(vcpu, SYS_HCR_EL2) & HCR_EL2_VSE;
+		}
+
+		if (vcpu->mode != OUTSIDE_GUEST_MODE)
+			kvm_sae_exit_handler((unsigned long)vcpu);
 		vcpu->stat.exits++;
 
 		local_irq_enable();
@@ -808,6 +855,14 @@ static bool __init machine_supports_arm64_kvm(void)
 	return true;
 }
 
+static void unregister_callbacks(void)
+{
+	kvm_s390_arm64_vcpu_exit = NULL;
+	kvm_sae_backup_mci = NULL;
+	/* wait for all possible users of the callback to quiesce */
+	synchronize_rcu();
+}
+
 static int __init kvm_s390_arm64_init(void)
 {
 	int ret;
@@ -823,11 +878,24 @@ static int __init kvm_s390_arm64_init(void)
 		return ret;
 	}
 
-	return kvm_init(sizeof(struct kvm_vcpu), 0, THIS_MODULE);
+	kvm_s390_arm64_vcpu_exit = kvm_sae_exit_handler;
+	kvm_sae_backup_mci = kvm_sae_backup_mcck_info;
+
+	/*
+	 *  kvm_init _must_ be the very last thing done, as this exposes
+	 * /dev/kvm_arm64 to userspace, i.e. all infrastructure must be setup!
+	 */
+	ret = kvm_init(sizeof(struct kvm_vcpu), 0, THIS_MODULE);
+	if (ret) {
+		unregister_callbacks();
+		return ret;
+	}
+	return 0;
 }
 
 static __exit void kvm_s390_arm64_exit(void)
 {
+	unregister_callbacks();
 	kvm_exit();
 }
 
