@@ -790,12 +790,12 @@ int add_mtd_device(struct mtd_info *mtd)
 	/* Caller should have set dev.parent to match the
 	 * physical device, if appropriate.
 	 */
-	mtd->dev.type = &mtd_devtype;
 	mtd->dev.class = &mtd_class;
 	mtd->dev.devt = MTD_DEVT(i);
 	error = dev_set_name(&mtd->dev, "mtd%d", i);
 	if (error)
 		goto fail_devname;
+	mtd->dev.type = &mtd_devtype;
 	dev_set_drvdata(&mtd->dev, mtd);
 	mtd_set_of_node(mtd, mtd_find_of_node(mtd));
 	error = device_register(&mtd->dev);
@@ -905,7 +905,17 @@ static void mtd_set_dev_defaults(struct mtd_info *mtd)
 	} else {
 		pr_debug("mtd device won't show a device symlink in sysfs\n");
 	}
+}
 
+/**
+ * mtd_init_master - initialize the partition list and locks of a master
+ * @mtd: MTD device without a parent
+ *
+ * Partitions use the locks of their master, so this must run before the
+ * master is registered.
+ */
+void mtd_init_master(struct mtd_info *mtd)
+{
 	INIT_LIST_HEAD(&mtd->partitions);
 	mutex_init(&mtd->master.partitions_lock);
 	mutex_init(&mtd->master.chrdev_lock);
@@ -1117,6 +1127,7 @@ int mtd_device_parse_register(struct mtd_info *mtd, const char * const *types,
 	int ret, err;
 
 	mtd_set_dev_defaults(mtd);
+	mtd_init_master(mtd);
 
 	ret = mtd_otp_nvmem_add(mtd);
 	if (ret)
@@ -1171,6 +1182,10 @@ int mtd_device_parse_register(struct mtd_info *mtd, const char * const *types,
 		register_reboot_notifier(&mtd->reboot_notifier);
 	}
 
+	mutex_lock(&mtd->master.chrdev_lock);
+	mtd->master.partition_updates_allowed = true;
+	mutex_unlock(&mtd->master.chrdev_lock);
+
 out:
 	if (ret) {
 		nvmem_unregister(mtd->otp_user_nvmem);
@@ -1196,6 +1211,11 @@ EXPORT_SYMBOL_GPL(mtd_device_parse_register);
 int mtd_device_unregister(struct mtd_info *master)
 {
 	int err;
+
+	/* BLKPG runs under chrdev_lock: let it finish and refuse new updates */
+	mutex_lock(&master->master.chrdev_lock);
+	master->master.partition_updates_allowed = false;
+	mutex_unlock(&master->master.chrdev_lock);
 
 	if (master->_reboot) {
 		unregister_reboot_notifier(&master->reboot_notifier);
@@ -1321,6 +1341,7 @@ EXPORT_SYMBOL_GPL(get_mtd_device);
 int __get_mtd_device(struct mtd_info *mtd)
 {
 	struct mtd_info *master = mtd_get_master(mtd);
+	bool master_ref = mtd == master || IS_ENABLED(CONFIG_MTD_PARTITIONED_MASTER);
 	int err;
 
 	if (master->_get_device) {
@@ -1341,7 +1362,7 @@ int __get_mtd_device(struct mtd_info *mtd)
 		mtd = mtd->parent;
 	}
 
-	if (IS_ENABLED(CONFIG_MTD_PARTITIONED_MASTER))
+	if (master_ref)
 		kref_get(&master->refcnt);
 
 	return 0;
@@ -1428,6 +1449,7 @@ void __put_mtd_device(struct mtd_info *mtd)
 	struct mtd_info *master = mtd_get_master(mtd);
 	/* master can be freed in _put_device */
 	struct module *owner = master->owner;
+	bool master_ref = mtd == master || IS_ENABLED(CONFIG_MTD_PARTITIONED_MASTER);
 
 	while (mtd) {
 		/* kref_put() can relese mtd, so keep a reference mtd->parent */
@@ -1438,7 +1460,7 @@ void __put_mtd_device(struct mtd_info *mtd)
 		mtd = parent;
 	}
 
-	if (IS_ENABLED(CONFIG_MTD_PARTITIONED_MASTER))
+	if (master_ref)
 		kref_put(&master->refcnt, mtd_device_release);
 
 	/* must be the last use of master */

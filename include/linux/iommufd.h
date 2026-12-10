@@ -353,11 +353,6 @@ static inline int iommufd_viommu_report_event(struct iommufd_viommu *viommu,
 /*
  * Helpers for IOMMU driver to build/destroy a dependency between two sibling
  * structures created by one of the allocators above
- *
- * Hold the driver lock protecting @depended from lookup until
- * iommufd_hw_queue_depend() returns. A queue that has not yet been
- * published or has already been removed yields -EBUSY. Call
- * iommufd_hw_queue_undepend() only after a successful depend.
  */
 #define iommufd_hw_queue_depend(dependent, depended, member)                   \
 	({                                                                     \

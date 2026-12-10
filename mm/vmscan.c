@@ -878,6 +878,10 @@ void folio_inc_lru_refs(struct folio *folio, unsigned int flags)
 	struct lruvec *lruvec = NULL;
 	bool aged = false;
 
+	/* The active threshold should be above workingset */
+	BUILD_BUG_ON(LRU_REFS_ACTIVATED < LRU_REFS_WORKINGSET);
+	BUILD_BUG_ON(LRU_REFS_WORKINGSET <= LRU_REFS_REFERENCED);
+
 retry:
 	old_flags = READ_ONCE(*folio_flags(folio, 0));
 	do {
@@ -887,7 +891,7 @@ retry:
 		refs = old_refs + 1;
 		gen = old_gen;
 		file = folio_flags_is_file_lru(&old_flags);
-		if (old_gen < 0)
+		if (old_gen < 0 || (!flags && !old_refs))
 			goto out;
 		if (!lruvec) {
 			lruvec = folio_lruvec_live_get(folio);
@@ -914,8 +918,8 @@ retry:
 			/* LRU refs counting overflow, bump the gen */
 			gen = (old_gen + 1) % MAX_NR_GENS;
 			refs = LRU_REFS_PROTECTED;
-		} else if (lru_gen_is_old(lruvec, file, old_gen) &&
-			   lru_refs_is_workingset(refs)) {
+		} else if (lru_refs_is_workingset(refs) &&
+			   lru_gen_is_old(lruvec, file, old_gen)) {
 			/* Defer eviction of just accessed workingset */
 			gen = (old_gen + 1) % MAX_NR_GENS;
 			refs = min(refs, LRU_REFS_PROTECTED);
@@ -4438,6 +4442,7 @@ static bool inc_min_seq(struct lruvec *lruvec, int type, int swappiness)
 				break;
 		}
 		flush_lru_batch(head, &batch_end, target_list);
+
 		atomic_long_sub(delta, &lrugen->nr_pages[old_gen][type][zone]);
 		atomic_long_add(delta, &lrugen->nr_pages[target_gen][type][zone]);
 		if (!remaining)
@@ -5131,6 +5136,10 @@ static void __lru_gen_reparent_memcg(struct lruvec *child_lruvec, struct lruvec 
 		list_splice_tail_init(&child_lrugen->folios[gen][type][zone],
 				      &parent_lrugen->folios[gen][type][zone]);
 
+		/* nr_pages can be 0 while the list holds folios of another gen */
+		if (!nr_pages)
+			continue;
+
 		atomic_long_set(&child_lrugen->nr_pages[gen][type][zone], 0);
 		atomic_long_add(nr_pages, &parent_lrugen->nr_pages[gen][type][zone]);
 	}
@@ -5146,7 +5155,8 @@ void lru_gen_reparent_memcg(struct mem_cgroup *memcg, struct mem_cgroup *parent,
 	child_lruvec = mem_cgroup_lruvec(memcg, NODE_DATA(nid));
 	parent_lruvec = mem_cgroup_lruvec(parent, NODE_DATA(nid));
 
-	for_each_managed_zone_pgdat(zone, NODE_DATA(nid), zid, MAX_NR_ZONES - 1)
+	/* Walk all zones as unmanaged zones may still have nonzero nr_pages[] */
+	for (zid = 0; zid < MAX_NR_ZONES; zid++)
 		for (type = 0; type < ANON_AND_FILE; type++)
 			__lru_gen_reparent_memcg(child_lruvec, parent_lruvec, zid, type);
 

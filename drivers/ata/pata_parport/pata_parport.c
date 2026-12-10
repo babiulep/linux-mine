@@ -314,8 +314,8 @@ static void pata_parport_drain_fifo(struct ata_queued_cmd *qc)
 	 * count to be a multiple of 4.
 	 */
 	for (count = 0; (pata_parport_check_status(ap) & ATA_DRQ)
-						&& count < 65536; count += 4) {
-		pi->proto->read_block(pi, (char *)&junk, 4);
+			&& count < 65536; count += sizeof(junk)) {
+		pi->proto->read_block(pi, (char *)&junk, sizeof(junk));
 	}
 
 	if (count)

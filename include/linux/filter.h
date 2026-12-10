@@ -405,6 +405,16 @@ static inline bool bpf_is_pad_goto(const struct bpf_insn *insn)
 	return bpf_is_unwind_goto(insn) || bpf_is_cancel_goto(insn);
 }
 
+/* The pad of @cancel_goto releases nothing, so the callee can leave to the pad of our caller */
+static inline bool bpf_pad_is_empty(const struct bpf_insn *cancel_goto)
+{
+	const struct bpf_insn *insn = cancel_goto + 1 + cancel_goto->imm;
+
+	while (insn->code == (BPF_ALU64 | BPF_MOV | BPF_K))
+		insn++;
+	return bpf_is_cancel_exit(insn);
+}
+
 /* The caller of the main prog cannot tell unwind_exit or cancel_exit from exit */
 static inline bool bpf_prog_can_unwind(const struct bpf_prog *prog)
 {
@@ -908,6 +918,37 @@ struct sk_filter {
 
 DECLARE_STATIC_KEY_FALSE(bpf_stats_enabled_key);
 
+void bpf_struct_ops_update_stats(const void *func, u64 start);
+u64 bpf_struct_ops_enter_sleepable(struct bpf_run_ctx *run_ctx);
+void bpf_struct_ops_exit_sleepable(const void *func, u64 start, struct bpf_run_ctx *run_ctx);
+
+/*
+ * What the kernel does around a call of a program when bpf_struct_ops::direct_call is set:
+ *
+ *	start = bpf_struct_ops_enter(&run_ctx);
+ *	ret = ops->member(args);
+ *	bpf_struct_ops_exit(ops->member, start, &run_ctx);
+ *
+ * The caller is in an RCU read-side critical section, or has BH or interrupts disabled, and
+ * can't migrate. Nothing but the call belongs in between: setsockopt() doesn't lock the
+ * socket there.
+ */
+static __always_inline u64 bpf_struct_ops_enter(struct bpf_run_ctx *run_ctx)
+{
+	RCU_LOCKDEP_WARN(!bpf_rcu_lock_held(), "BPF program is called without RCU protection");
+	cant_migrate();
+	bpf_set_run_ctx(run_ctx);
+	return static_branch_unlikely(&bpf_stats_enabled_key) ? sched_clock() : 0;
+}
+
+static __always_inline void bpf_struct_ops_exit(const void *func, u64 start,
+						struct bpf_run_ctx *run_ctx)
+{
+	bpf_reset_run_ctx(run_ctx->saved_run_ctx);
+	if (static_branch_unlikely(&bpf_stats_enabled_key))
+		bpf_struct_ops_update_stats(func, start);
+}
+
 extern struct mutex nf_conn_btf_access_lock;
 extern int (*nfct_btf_struct_access)(struct bpf_verifier_log *log,
 				     const struct bpf_reg_state *reg,
@@ -1329,14 +1370,25 @@ static inline unsigned int bpf_prog_size(unsigned int proglen)
 bool bpf_prog_has_arena_insns(const struct bpf_prog *prog);
 
 /*
- * Whether a JIT has to set up the arena base for @prog. A program bound to
+ * Whether @prog has insns that need the arena base. A program bound to
  * an arena need not touch it, libbpf binds the arena of an object to every
  * program in it. The flag caches bpf_prog_has_arena_insns() for the function
- * about to be JITed, see bpf_prog_jit_compile() and jit_subprogs().
+ * about to be JITed, see bpf_prog_jit_compile() and jit_subprogs(). The flag
+ * of aux->main_prog_aux is for all functions of the program.
  */
 static inline bool bpf_prog_uses_arena_insns(const struct bpf_prog *prog)
 {
 	return prog->aux->uses_arena_insns;
+}
+
+/*
+ * For JITs that keep the base in a callee saved register. The functions that the kernel
+ * or callx call load it for all that they call. Another prog, a trampoline or a helper
+ * that runs in between preserves it.
+ */
+static inline bool bpf_prog_sets_arena_base(const struct bpf_prog *prog)
+{
+	return prog->aux->main_prog_aux->uses_arena_insns && !prog->aux->direct_calls_only;
 }
 
 static inline bool bpf_prog_was_classic(const struct bpf_prog *prog)
@@ -1533,6 +1585,7 @@ struct bpf_jit_arg_move {
 	u8 src;
 };
 
+bool bpf_jit_has_native_args(const struct btf_func_model *fm);
 u32 bpf_jit_plan_arg_moves(const struct bpf_jit_arg_abi *abi,
 			   const struct btf_func_model *fm,
 			   struct bpf_jit_arg_move *moves);

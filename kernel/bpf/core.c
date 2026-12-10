@@ -2043,6 +2043,17 @@ u16 bpf_out_stack_arg_cnt(const struct bpf_verifier_env *env, const struct bpf_p
 	sub = &env->subprog_info[prog->aux->func_idx];
 	return sub->stack_arg_cnt - bpf_in_stack_arg_cnt(sub);
 }
+
+/* The function that has the type of main prog @prog. NULL if all progs have that type. */
+void *bpf_prog_cfi_stub(struct bpf_verifier_env *env, const struct bpf_prog *prog)
+{
+	const struct bpf_prog_aux *aux;
+
+	if (!env || bpf_is_subprog(prog) || !bpf_prog_has_args(env->prog))
+		return NULL;
+	aux = bpf_subprog_main_prog(env, prog->aux->func_idx)->aux;
+	return *(void **)(aux->st_ops->cfi_stubs + aux->attach_st_ops_member_off);
+}
 #endif /* CONFIG_BPF_JIT */
 
 /* Base function for offset calculation. Needs to go into .text section,
@@ -3073,7 +3084,7 @@ static bool bpf_prog_select_interpreter(struct bpf_prog *fp)
 
 /*
  * Whether a function has an insn that works with the arena base, which a JIT
- * sets up in the prologue when bpf_prog_uses_arena_insns() says so. Decided on
+ * sets up in the prologue when bpf_prog_sets_arena_base() says so. Decided on
  * the final insns of the function: an access through an arena pointer has been
  * rewritten to a BPF_PROBE_MEM32 form by then, a cast to the user address
  * space keeps BPF_ADDR_SPACE_CAST, and a kfunc call with an __arena argument,
@@ -3959,6 +3970,22 @@ u32 bpf_jit_place_args(const struct bpf_jit_arg_abi *abi,
 	}
 
 	return slot;
+}
+
+/* Are the arguments of a C function where a BPF function has its own? */
+bool bpf_jit_has_native_args(const struct btf_func_model *fm)
+{
+	const struct bpf_jit_arg_abi *abi = bpf_jit_arg_abi();
+	u8 pos_of_slot[MAX_BPF_FUNC_ARG_SLOTS];
+	u32 nslots, i;
+
+	if (!abi)
+		return false;
+	nslots = bpf_jit_place_args(abi, fm, pos_of_slot);
+	for (i = 0; i < nslots; i++)
+		if (pos_of_slot[i] != i)
+			return false;
+	return true;
 }
 
 u32 bpf_jit_plan_arg_moves(const struct bpf_jit_arg_abi *abi,

@@ -400,7 +400,7 @@ static inline unsigned long lru_gen_folio_seq(const struct lruvec *lruvec,
 	 * +------------------------------------------+------------------------------------------+
 	 * | PG_active (set at isolation or refault)  |                                          |
 	 * +--------------------+---------------------+--------------------+---------------------+
-	 * |     LRU_REFS_MAX   | LRU_REFS_WORKINGSET |    LRU_REFS_MAX    | LRU_REFS_WORKINGSET |
+	 * |     workingset     |                     |     workingset     |                     |
 	 * +------------------------------------------+------------------------------------------+
 	 * |<-------------- MIN_NR_GENS ------------->|                                          |
 	 * |<----------------------------------- MAX_NR_GENS ----------------------------------->|

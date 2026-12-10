@@ -764,16 +764,18 @@ static void rockchip_pcie_set_controller_mode(struct rockchip_pcie *rockchip, u3
 	rockchip_pcie_writel_apb(rockchip, PCIE_CLIENT_SET_MODE(mode), PCIE_CLIENT_GENERAL_CON);
 }
 
-static void rockchip_pcie_unmask_dll_interrupts(struct rockchip_pcie *rockchip, bool link_event)
+static void rockchip_pcie_unmask_dll_interrupts(struct rockchip_pcie *rockchip)
 {
 	u32 val;
 
 	/* unmask hot reset/link-down reset event */
 	val = FIELD_PREP_WM16(PCIE_LINK_REQ_RST_NOT_INT, 0);
 
-	/* unmask DLL link up/down event */
-	if (link_event)
+	if (rockchip->data->mode == DW_PCIE_EP_TYPE)
 		val |= FIELD_PREP_WM16(PCIE_RDLH_LINK_UP_CHGED, 0);
+	else
+		rockchip_pcie_writel_apb(rockchip, PCIE_LINK_REQ_RST_NOT_INT,
+					 PCIE_CLIENT_INTR_STATUS_MISC);
 
 	rockchip_pcie_writel_apb(rockchip, val, PCIE_CLIENT_INTR_MASK_MISC);
 }
@@ -824,7 +826,7 @@ static int rockchip_pcie_configure_rc(struct platform_device *pdev,
 		return ret;
 	}
 
-	rockchip_pcie_unmask_dll_interrupts(rockchip, false);
+	rockchip_pcie_unmask_dll_interrupts(rockchip);
 
 	return ret;
 }
@@ -871,7 +873,7 @@ static int rockchip_pcie_configure_ep(struct platform_device *pdev,
 
 	pci_epc_init_notify(rockchip->pci.ep.epc);
 
-	rockchip_pcie_unmask_dll_interrupts(rockchip, true);
+	rockchip_pcie_unmask_dll_interrupts(rockchip);
 
 	return ret;
 }
@@ -982,7 +984,11 @@ static int rockchip_pcie_rc_reset_root_port(struct pci_host_bridge *bridge,
 	struct dw_pcie *pci = to_dw_pcie_from_pp(pp);
 	struct rockchip_pcie *rockchip = to_rockchip_pcie(pci);
 	struct device *dev = rockchip->pci.dev;
+	u32 val;
 	int ret;
+
+	val = FIELD_PREP_WM16(PCIE_LINK_REQ_RST_NOT_INT, 1);
+	rockchip_pcie_writel_apb(rockchip, val, PCIE_CLIENT_INTR_MASK_MISC);
 
 	dw_pcie_stop_link(pci);
 	clk_bulk_disable_unprepare(rockchip->clk_cnt, rockchip->clks);
@@ -1019,14 +1025,13 @@ static int rockchip_pcie_rc_reset_root_port(struct pci_host_bridge *bridge,
 		goto deinit_clk;
 	}
 
-	rockchip_pcie_unmask_dll_interrupts(rockchip, false);
-
 	ret = dw_pcie_start_link(pci);
 	if (ret)
 		goto deinit_clk;
 
 	/* Ignore errors, the link may come up later */
 	dw_pcie_wait_for_link(pci);
+	rockchip_pcie_unmask_dll_interrupts(rockchip);
 	dev_dbg(dev, "Root Port reset completed\n");
 	return ret;
 
@@ -1111,7 +1116,7 @@ static int rockchip_pcie_resume(struct device *dev)
 		goto err_reassert_rst;
 	}
 
-	rockchip_pcie_unmask_dll_interrupts(rockchip, false);
+	rockchip_pcie_unmask_dll_interrupts(rockchip);
 
 	return 0;
 

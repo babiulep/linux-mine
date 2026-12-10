@@ -98,9 +98,7 @@ static int hugetlb_allocate_area(uffd_global_test_opts_t *gopts, void **alloc_ar
 			   mem_fd, offset);
 	if (*alloc_area == MAP_FAILED) {
 		ret = -errno;
-		*alloc_area = NULL;
-		close(mem_fd);
-		return ret;
+		goto err_close;
 	}
 
 	if (gopts->map_shared) {
@@ -108,10 +106,7 @@ static int hugetlb_allocate_area(uffd_global_test_opts_t *gopts, void **alloc_ar
 				  MAP_SHARED, mem_fd, offset);
 		if (area_alias == MAP_FAILED) {
 			ret = -errno;
-			munmap(*alloc_area, size);
-			*alloc_area = NULL;
-			close(mem_fd);
-			return ret;
+			goto err_unmap;
 		}
 	}
 
@@ -125,6 +120,13 @@ static int hugetlb_allocate_area(uffd_global_test_opts_t *gopts, void **alloc_ar
 
 	close(mem_fd);
 	return 0;
+
+err_unmap:
+	munmap(*alloc_area, size);
+err_close:
+	*alloc_area = NULL;
+	close(mem_fd);
+	return ret;
 }
 
 static void hugetlb_alias_mapping(uffd_global_test_opts_t *gopts, __u64 *start,

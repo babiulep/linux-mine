@@ -1924,6 +1924,13 @@ static void fsl_easrc_dump_firmware(struct fsl_asrc *easrc)
 }
 #endif
 
+static void fsl_easrc_release_firmware(void *data)
+{
+	struct fsl_easrc_priv *easrc_priv = data;
+
+	release_firmware(easrc_priv->fw);
+}
+
 static int fsl_easrc_get_firmware(struct fsl_asrc *easrc)
 {
 	struct fsl_easrc_priv *easrc_priv;
@@ -1936,6 +1943,9 @@ static int fsl_easrc_get_firmware(struct fsl_asrc *easrc)
 		return -EINVAL;
 
 	easrc_priv = easrc->private;
+	if (easrc_priv->fw)
+		return 0;
+
 	fw_p = &easrc_priv->fw;
 
 	ret = request_firmware(fw_p, easrc_priv->fw_name, &easrc->pdev->dev);
@@ -1970,9 +1980,12 @@ static irqreturn_t fsl_easrc_isr(int irq, void *dev_id)
 {
 	struct fsl_asrc *easrc = (struct fsl_asrc *)dev_id;
 	struct device *dev = &easrc->pdev->dev;
-	int val;
+	unsigned int val;
+	int ret;
 
-	regmap_read(easrc->regmap, REG_EASRC_IRQF, &val);
+	ret = regmap_read(easrc->regmap, REG_EASRC_IRQF, &val);
+	if (ret)
+		return IRQ_NONE;
 
 	if (val & EASRC_IRQF_OER_MASK)
 		dev_dbg(dev, "output FIFO underflow\n");
@@ -2309,6 +2322,12 @@ static int fsl_easrc_probe(struct platform_device *pdev)
 		dev_err(dev, "failed to get firmware name\n");
 		return ret;
 	}
+
+	/* Release firmware after the components have been unregistered. */
+	ret = devm_add_action_or_reset(dev, fsl_easrc_release_firmware,
+				       easrc_priv);
+	if (ret)
+		return ret;
 
 	platform_set_drvdata(pdev, easrc);
 	pm_runtime_enable(dev);

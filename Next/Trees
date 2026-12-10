@@ -292,6 +292,7 @@ spi-nor		ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/mtd/linux.git#sp
 crypto		ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/herbert/cryptodev-2.6.git#master
 libcrypto	ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/ebiggers/linux.git#libcrypto-next
 drm		https://gitlab.freedesktop.org/drm/kernel.git#drm-next
+drm-tip		https://gitlab.freedesktop.org/drm/tip.git#drm-for-linux-next
 drm-exynos	ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/daeinki/drm-exynos.git#for-linux-next
 drm-misc	https://gitlab.freedesktop.org/drm/misc/kernel.git#for-linux-next
 amdgpu		https://gitlab.freedesktop.org/agd5f/linux.git#drm-next
@@ -299,7 +300,6 @@ drm-intel	https://gitlab.freedesktop.org/drm/i915/kernel.git#for-linux-next
 drm-msm		https://gitlab.freedesktop.org/drm/msm.git#msm-next
 drm-msm-lumag	https://gitlab.freedesktop.org/lumag/msm.git#msm-next-lumag
 drm-xe		https://gitlab.freedesktop.org/drm/xe/kernel.git#drm-xe-next
-drm-rust	https://gitlab.freedesktop.org/drm/rust/kernel.git#for-linux-next
 drm-nova	https://gitlab.freedesktop.org/drm/nova.git#nova-next
 etnaviv		https://git.pengutronix.de/git/lst/linux#etnaviv/next
 fbdev		ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/deller/linux-fbdev.git#for-next
