@@ -206,7 +206,7 @@ static int aw_dev_check_sysst(struct aw_device *aw_dev)
 
 		if ((reg_val & (~AW88166_BIT_SYSST_CHECK_MASK) & check_val) != check_val) {
 			dev_err(aw_dev->dev, "check sysst fail, cnt=%d, reg_val=0x%04x, check:0x%x",
-				i, reg_val, AW88166_BIT_SYSST_NOSWS_CHECK);
+				i, reg_val, check_val);
 			usleep_range(AW88166_2000_US, AW88166_2000_US + 10);
 		} else {
 			return 0;
@@ -462,11 +462,13 @@ static int aw_dev_fw_crc_check(struct aw_device *aw_dev)
 	/* enable fw crc check */
 	ret = regmap_update_bits(aw_dev->regmap, AW88166_CRCCTRL_REG,
 		~AW88166_CRC_CODE_EN_MASK, AW88166_CRC_CODE_EN_ENABLE_VALUE);
+	if (ret)
+		return ret;
 
 	usleep_range(AW88166_2000_US, AW88166_2000_US + 10);
 
 	/* read crc check result */
-	regmap_read(aw_dev->regmap, AW88166_HAGCST_REG, &reg_val);
+	ret = regmap_read(aw_dev->regmap, AW88166_HAGCST_REG, &reg_val);
 	if (ret)
 		return ret;
 
@@ -989,12 +991,14 @@ static int aw_dev_update_reg_container(struct aw88166 *aw88166,
 		}
 
 		if (reg_addr == AW88166_ACR1_REG) {
-			aw88166->re_init_val |= (uint32_t)reg_val << 16;
+			aw88166->re_init_val = (aw88166->re_init_val & AW88166_CALI_RE_HBITS_MASK) |
+						(uint32_t)reg_val << AW88166_CALI_RE_HBITS_SHIFT;
 			continue;
 		}
 
 		if (reg_addr == AW88166_ACR2_REG) {
-			aw88166->re_init_val |= (uint32_t)reg_val;
+			aw88166->re_init_val = (aw88166->re_init_val & AW88166_CALI_RE_LBITS_MASK) |
+						(uint32_t)reg_val << AW88166_CALI_RE_LBITS_SHIFT;
 			continue;
 		}
 
@@ -1735,6 +1739,11 @@ static int aw88166_init(struct aw88166 *aw88166, struct i2c_client *i2c, struct 
 		dev_err(&i2c->dev, "%s read chipid error. ret = %d\n", __func__, ret);
 		return ret;
 	}
+	if (chip_id != AW88166_CHIP_ID) {
+		dev_err(&i2c->dev, "unsupported chip ID 0x%04x\n", chip_id);
+		return -ENXIO;
+	}
+	dev_dbg(&i2c->dev, "chip ID 0x%04x\n", chip_id);
 
 	aw_dev = devm_kzalloc_obj(&i2c->dev, *aw_dev);
 	if (!aw_dev)

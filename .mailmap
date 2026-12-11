@@ -975,7 +975,8 @@ Sudeep Holla <sudeep.holla@kernel.org> Sudeep KarkadaNagesha <sudeep.karkadanage
 Sudeep Holla <sudeep.holla@kernel.org> <sudeep.holla@arm.com>
 Sumit Garg <sumit.garg@kernel.org> <sumit.garg@linaro.org>
 Sumit Kumar <sumit.kumar@oss.qualcomm.com> <quic_sumk@quicinc.com>
-Sumit Semwal <sumit.semwal@ti.com>
+Sumit Semwal <sumits@kernel.org> <sumit.semwal@linaro.org>
+Sumit Semwal <sumits@kernel.org> <sumit.semwal@ti.com>
 Surabhi Vishnoi <quic_svishnoi@quicinc.com> <svishnoi@codeaurora.org>
 Sven Eckelmann <sven@narfation.org> <seckelmann@datto.com>
 Sven Eckelmann <sven@narfation.org> <sven.eckelmann@gmx.de>
@@ -999,6 +1000,7 @@ Thomas Körper <socketcan@esd.eu> <thomas.koerper@esd.eu>
 Thomas Pedersen <twp@codeaurora.org>
 Thorsten Blum <blum@kernel.org> <thorsten.blum@toblux.com>
 Thorsten Blum <blum@kernel.org> <thorsten.blum@linux.dev>
+Tianyi Gao <tianyi.gao@linux.dev> <tianyi@cloudflare.com>
 Tiezhu Yang <yangtiezhu@loongson.cn> <kernelpatch@126.com>
 Tingwei Zhang <quic_tingwei@quicinc.com> <tingwei@codeaurora.org>
 Tirupathi Reddy <quic_tirupath@quicinc.com> <tirupath@codeaurora.org>
@@ -1060,6 +1062,8 @@ Viresh Kumar <vireshk@kernel.org> <viresh.kumar2@arm.com>
 Viresh Kumar <vireshk@kernel.org> <viresh.kumar@st.com>
 Viresh Kumar <vireshk@kernel.org> <viresh.linux@gmail.com>
 Viresh Kumar <viresh.kumar@linaro.org> <viresh.kumar@linaro.com>
+Vishal Verma <vishal@kernel.org> <vishal.l.verma@intel.com>
+Vishal Verma <vishal@kernel.org> <vishal.l.verma@linux.intel.com>
 Vishnu Dasa <vishnu.dasa@broadcom.com> <vdasa@vmware.com>
 Vivek Aknurwar <quic_viveka@quicinc.com> <viveka@codeaurora.org>
 Vivian Wang <dram+linux@dram.page> <wangruikang@iscas.ac.cn>
@@ -1093,8 +1097,8 @@ Yixun Lan <dlan@kernel.org> <yixun.lan@amlogic.com>
 Yosry Ahmed <yosry@kernel.org> <yosryahmed@google.com>
 Yosry Ahmed <yosry@kernel.org> <yosry.ahmed@linux.dev>
 Yu Zhang(Yuriy) <yu.zhang@oss.qualcomm.com> <quic_yuzha@quicinc.com>
-Yu-Chun Lin <eleanor.lin@realtek.com> <eleanor15x@gmail.com>
 Yuanfang Zhang <yuanfang.zhang@oss.qualcomm.com> <quic_yuanfang@quicinc.com>
+Yu-Chun Lin <eleanor.lin@realtek.com> <eleanor15x@gmail.com>
 Yusuke Goda <goda.yusuke@renesas.com>
 Zack Rusin <zack.rusin@broadcom.com> <zackr@vmware.com>
 Zhu Yanjun <zyjzyj2000@gmail.com> <yanjunz@nvidia.com>

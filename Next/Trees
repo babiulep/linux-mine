@@ -291,7 +291,6 @@ nand		ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/mtd/linux.git#nand/
 spi-nor		ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/mtd/linux.git#spi-nor/next
 crypto		ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/herbert/cryptodev-2.6.git#master
 libcrypto	ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/ebiggers/linux.git#libcrypto-next
-drm		https://gitlab.freedesktop.org/drm/kernel.git#drm-next
 drm-tip		https://gitlab.freedesktop.org/drm/tip.git#drm-for-linux-next
 drm-exynos	ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/daeinki/drm-exynos.git#for-linux-next
 drm-misc	https://gitlab.freedesktop.org/drm/misc/kernel.git#for-linux-next
@@ -375,7 +374,7 @@ extcon		ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/chanwoo/extcon.gi
 gnss		ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/johan/gnss.git#gnss-next
 vfio		https://github.com/awilliam/linux-vfio.git#next
 w1		ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/krzk/linux-w1.git#for-next
-spmi		ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/sboyd/spmi.git#spmi-next
+spmi		ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/spmi/linux.git#spmi-next
 staging		ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/gregkh/staging.git#staging-next
 counter-next	ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/wbg/counter.git#counter-next
 mux		https://gitlab.com/peda-linux/mux.git#for-next
