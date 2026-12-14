@@ -2823,7 +2823,7 @@ void d_delete(struct dentry * dentry)
 	if (dentry->d_lockref.count == 1) {
 		if (d_delete_drop(dentry))
 			__d_drop(dentry);
-		dentry->d_flags &= ~(DCACHE_CANT_MOUNT | DCACHE_MOUNTED);
+		dentry->d_flags &= ~(DCACHE_CANT_MOUNT | DCACHE_UNCOVERED);
 		dentry_unlink_inode(dentry);
 	} else {
 		__d_drop(dentry);

@@ -4307,33 +4307,6 @@ static int iommu_page_make_shared(void *page)
 	/* Cbit maybe set in the paddr */
 	pfn = __sme_clr(paddr) >> PAGE_SHIFT;
 
-	if (!(pfn % PTRS_PER_PMD)) {
-		int ret, level;
-		bool assigned;
-
-		ret = snp_lookup_rmpentry(pfn, &assigned, &level);
-		if (ret) {
-			pr_warn("IOMMU PFN %lx RMP lookup failed, ret %d\n", pfn, ret);
-			return ret;
-		}
-
-		if (!assigned) {
-			pr_warn("IOMMU PFN %lx not assigned in RMP table\n", pfn);
-			return -EINVAL;
-		}
-
-		if (level > PG_LEVEL_4K) {
-			ret = psmash(pfn);
-			if (!ret)
-				goto done;
-
-			pr_warn("PSMASH failed for IOMMU PFN %lx huge RMP entry, ret: %d, level: %d\n",
-				pfn, ret, level);
-			return ret;
-		}
-	}
-
-done:
 	return rmp_make_shared(pfn, PG_LEVEL_4K);
 }
 
@@ -4354,6 +4327,19 @@ static int iommu_make_shared(void *va, size_t size)
 	return 0;
 }
 
+/* Check whether the log base address register at @offset points to @buf */
+static bool iommu_log_buffer_in_use(struct amd_iommu *iommu, void *buf, u32 offset)
+{
+	u64 base;
+
+	if (!buf)
+		return false;
+
+	base = readq(iommu->mmio_base + offset) & PM_ADDR_MASK;
+
+	return base == (iommu_virt_to_phys(buf) & PM_ADDR_MASK);
+}
+
 int amd_iommu_snp_disable(void)
 {
 	struct amd_iommu *iommu;
@@ -4362,14 +4348,26 @@ int amd_iommu_snp_disable(void)
 	if (!amd_iommu_snp_en)
 		return 0;
 
+	/*
+	 * The SNP firmware takes ownership of the IOMMU logs whose locations are
+	 * programmed into the IOMMU when SNP is initialized, and those base
+	 * address registers are locked while SNP is enabled in the IOMMU. A log
+	 * is allocated but not necessarily programmed (e.g. the PPR log when it
+	 * is not used), so only reclaim a log if its base address register
+	 * points to it.
+	 */
 	for_each_iommu(iommu) {
-		ret = iommu_make_shared(iommu->evt_buf, amd_iommu_evtlog_size);
-		if (ret)
-			return ret;
+		if (iommu_log_buffer_in_use(iommu, iommu->evt_buf, MMIO_EVT_BUF_OFFSET)) {
+			ret = iommu_make_shared(iommu->evt_buf, amd_iommu_evtlog_size);
+			if (ret)
+				return ret;
+		}
 
-		ret = iommu_make_shared(iommu->ppr_log, amd_iommu_pprlog_size);
-		if (ret)
-			return ret;
+		if (iommu_log_buffer_in_use(iommu, iommu->ppr_log, MMIO_PPR_LOG_OFFSET)) {
+			ret = iommu_make_shared(iommu->ppr_log, amd_iommu_pprlog_size);
+			if (ret)
+				return ret;
+		}
 
 		ret = iommu_make_shared((void *)iommu->cmd_sem, PAGE_SIZE);
 		if (ret)

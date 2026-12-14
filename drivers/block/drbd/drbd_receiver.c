@@ -11563,6 +11563,31 @@ recv_bm_rle_bits(struct drbd_peer_device *peer_device,
 		if (bits <= 0)
 			return -EIO;
 
+		/*
+		 * A truncated packet can leave a partial code in look_ahead
+		 * that decodes to a bogus run from the zero padding; reject it
+		 * before applying the run.
+		 */
+		if (have < bits) {
+			drbd_err(peer_device, "bitmap decoding error: h:%d b:%d la:0x%08llx l:%u/%u\n",
+				have, bits, look_ahead,
+				(unsigned int)(bs.cur.b - p->code),
+				(unsigned int)bs.buf_len);
+			return -EIO;
+		}
+
+		/*
+		 * A single run can be up to about 2^56, so check it before
+		 * advancing s_4k: that keeps s_4k <= c->bm_bits_4k and leaves
+		 * no way for it to wrap.  s_4k may already be past the end on
+		 * entry if a plain packet covered the last (padded) word.
+		 */
+		if (s_4k > c->bm_bits_4k || rl_4k > c->bm_bits_4k - s_4k) {
+			drbd_err(peer_device, "bitmap overflow (s:%lu rl:%llu) while decoding bm RLE packet\n",
+				 s_4k, (unsigned long long)rl_4k);
+			return -EIO;
+		}
+
 		if (toggle) {
 			/* If peers bm_block_size is smaller than ours,
 			 * this may be a "partially" set bit ;-)
@@ -11578,13 +11603,6 @@ recv_bm_rle_bits(struct drbd_peer_device *peer_device,
 			drbd_bm_set_many_bits(peer_device, s, e);
 		}
 
-		if (have < bits) {
-			drbd_err(peer_device, "bitmap decoding error: h:%d b:%d la:0x%08llx l:%u/%u\n",
-				have, bits, look_ahead,
-				(unsigned int)(bs.cur.b - p->code),
-				(unsigned int)bs.buf_len);
-			return -EIO;
-		}
 		/* if we consumed all 64 bits, assign 0; >> 64 is "undefined"; */
 		if (likely(bits < 64))
 			look_ahead >>= bits;

@@ -4691,6 +4691,20 @@ out_no_disk:
 	return err;
 }
 
+/*
+ * The peer device timers queue work that points into the peer device:
+ * resync_timer queues its resync_work on the connection's sender_work, and
+ * the other two post peer device work to the resource worker.  Shut them
+ * down before the peer device becomes unreachable, so that none of them
+ * fires after it is freed.
+ */
+static void shutdown_peer_device_timers(struct drbd_peer_device *peer_device)
+{
+	timer_shutdown_sync(&peer_device->resync_timer);
+	timer_shutdown_sync(&peer_device->start_resync_timer);
+	timer_shutdown_sync(&peer_device->wf_bitmap_t_timer);
+}
+
 /**
  * drbd_unregister_device()  -  make a device "invisible"
  * @device: DRBD device to unregister
@@ -4725,6 +4739,16 @@ void drbd_unregister_device(struct drbd_device *device)
 	destroy_workqueue(device->submit.wq);
 	device->submit.wq = NULL;
 	timer_shutdown_sync(&device->request_timer);
+
+	/*
+	 * The connections outlive this device, and their cleanup of resync
+	 * leftovers on disconnect does not cover it any more.
+	 */
+	for_each_peer_device(peer_device, device)
+		shutdown_peer_device_timers(peer_device);
+	/* Wait for a resync_work queued before that, or running. */
+	for_each_peer_device(peer_device, device)
+		drbd_flush_workqueue(&peer_device->connection->sender_work);
 }
 
 void drbd_reclaim_device(struct rcu_head *rp)
@@ -4783,6 +4807,8 @@ void drbd_unregister_connection(struct drbd_connection *connection)
 	drbd_debugfs_connection_cleanup(connection);
 
 	shutdown_connect_timer(connection);
+	idr_for_each_entry(&connection->peer_devices, peer_device, vnr)
+		shutdown_peer_device_timers(peer_device);
 
 	rr = drbd_free_peer_reqs(connection, &connection->done_ee);
 	if (rr)

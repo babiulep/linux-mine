@@ -1595,7 +1595,8 @@ u64 arch_bpf_timed_may_goto(void);
 u64 bpf_may_goto_slowpath(u64 state);
 void bpf_may_goto_clear_cnt(const struct bpf_prog *prog);
 u64 bpf_prog_report_recursion(void);
-u64 bpf_prog_report_cancelled(struct bpf_prog_aux *aux);
+void bpf_prog_report_misaligned(unsigned long ip);
+u64 bpf_prog_report_cancelled(u64 r1, u64 r2, u64 r3, u64 r4, u64 r5);
 void bpf_prog_cancelled_to_kernel(unsigned long ip);
 bool bpf_helper_changes_pkt_data(enum bpf_func_id func_id);
 
@@ -1678,6 +1679,17 @@ bpf_run_sk_reuseport(struct sock_reuseport *reuse, struct sock *sk,
 	return NULL;
 }
 #endif
+
+struct bpf_kallsym_cursor {
+	loff_t pos;
+	unsigned long addr;
+};
+
+static inline void bpf_kallsym_cursor_reset(struct bpf_kallsym_cursor *cursor)
+{
+	cursor->pos = -1;
+	cursor->addr = 0;
+}
 
 #ifdef CONFIG_BPF_JIT
 extern int bpf_jit_enable;
@@ -1815,8 +1827,8 @@ static inline bool bpf_jit_kallsyms_enabled(void)
 int bpf_address_lookup(unsigned long addr, unsigned long *size,
 		       unsigned long *off, char *sym);
 bool is_bpf_text_address(unsigned long addr);
-int bpf_get_kallsym(unsigned int symnum, unsigned long *value, char *type,
-		    char *sym);
+int bpf_get_kallsym(struct bpf_kallsym_cursor *cursor, loff_t pos,
+		    bool first, unsigned long *value, char *type, char *sym);
 struct bpf_prog *bpf_prog_ksym_find(unsigned long addr);
 
 void bpf_prog_kallsyms_add(struct bpf_prog *fp);
@@ -1868,8 +1880,9 @@ static inline bool is_bpf_text_address(unsigned long addr)
 	return false;
 }
 
-static inline int bpf_get_kallsym(unsigned int symnum, unsigned long *value,
-				  char *type, char *sym)
+static inline int
+bpf_get_kallsym(struct bpf_kallsym_cursor *cursor, loff_t pos,
+		bool first, unsigned long *value, char *type, char *sym)
 {
 	return -ERANGE;
 }

@@ -4792,7 +4792,7 @@ int drbd_adm_peer_device_opts(struct drbd_adm_ctx *adm_ctx)
 	rcu_assign_pointer(peer_device->conf, new_peer_device_conf);
 
 	kvfree_rcu_mightsleep(old_peer_device_conf);
-	kfree(old_plan);
+	kvfree_rcu_mightsleep(old_plan);
 
 	/* No need to call drbd_send_sync_param() here. The values in
 	 * peer_device->conf that we send are ignored by recent peers anyway. */

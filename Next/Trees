@@ -118,8 +118,6 @@ pinctrl-qcom-fixes	ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/brgl/l
 devicetree-fixes	ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/robh/linux.git#dt/linus
 dt-krzk-fixes	ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/krzk/linux-dt.git#fixes
 scsi-fixes	ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/mkp/scsi.git#fixes
-drm-fixes	https://gitlab.freedesktop.org/drm/kernel.git#drm-fixes
-drm-intel-fixes	https://gitlab.freedesktop.org/drm/i915/kernel.git#for-linux-next-fixes
 mmc-fixes	ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/ulfh/mmc.git#fixes
 rtc-fixes	ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/abelloni/linux.git#rtc-fixes
 gnss-fixes	ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/johan/gnss.git#gnss-linus
@@ -163,12 +161,11 @@ drm-msm-fixes	https://gitlab.freedesktop.org/drm/msm.git#msm-fixes
 uml-fixes	ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/uml/linux.git#fixes
 fwctl-fixes	ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/fwctl/fwctl.git#for-rc
 tsm-fixes	ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/tsm/linux.git#for-rc
-drm-rust-fixes	https://gitlab.freedesktop.org/drm/rust/kernel.git#for-linux-next-fixes
 tenstorrent-dt-fixes	ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/tenstorrent/linux.git#tenstorrent-dt-fixes
 nfc-fixes	https://codeberg.org/linux-nfc/linux.git#for-linus
 mm-nonmm-hotfixes-stable	ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/akpm/mm#mm-nonmm-hotfixes-stable
 mm-nonmm-hotfixes-unstable	ssh://git@gitolite.kernel.org/pub/scm/linux/kernel/git/akpm/mm#mm-nonmm-hotfixes-unstable
-drm-misc-fixes	https://gitlab.freedesktop.org/drm/misc/kernel.git#for-linux-next-fixes
+drm-tip-fixes	https://gitlab.freedesktop.org/drm/tip.git#drm-for-linux-next-fixes
 rust		https://github.com/Rust-for-Linux/linux.git#rust-next
 rust-interop	https://github.com/Rust-for-Linux/linux.git#interop-next
 rust-alloc	https://github.com/Rust-for-Linux/linux.git#alloc-next

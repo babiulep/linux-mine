@@ -445,6 +445,7 @@ Jason Wang <jasowangio@gmail.com> <jasowang@redhat.com>
 Jason Xing <kerneljasonxing@gmail.com>  <kernelxing@tencent.com>
 <javier@osg.samsung.com> <javier.martinez@collabora.co.uk>
 Javi Merino <javi.merino@kernel.org> <javi.merino@arm.com>
+Javier Carrasco <javier.carrasco.cruz@gmail.com> <javier.carrasco@wolfvision.net>
 Jayachandran C <c.jayachandran@gmail.com> <jayachandranc@netlogicmicro.com>
 Jayachandran C <c.jayachandran@gmail.com> <jchandra@broadcom.com>
 Jayachandran C <c.jayachandran@gmail.com> <jchandra@digeo.com>
@@ -514,6 +515,12 @@ Jonas Gorski <jonas.gorski@gmail.com> <jogo@openwrt.org>
 Jonathan Cameron <jic23@kernel.org> <jonathan.cameron@huawei.com>
 Jordan Crouse <jordan@cosmicpenguin.net> <jcrouse@codeaurora.org>
 Jorge Ramirez-Ortiz <jorge.ramirez@oss.qualcomm.com> <jorge.ramirez-ortiz@linaro.org>
+Josef Bacik <josef@bacik.io> <jbacik@fb.com>
+Josef Bacik <josef@bacik.io> <jbacik@fusionio.com>
+Josef Bacik <josef@bacik.io> <jbacik@redhat.com>
+Josef Bacik <josef@bacik.io> <josef@redhat.com>
+Josef Bacik <josef@bacik.io> <josef@toxicpanda.com>
+Josef Bacik <josef@bacik.io> <jwhiter@redhat.com>
 <josh@joshtriplett.org> <josh@freedesktop.org>
 <josh@joshtriplett.org> <josh@kernel.org>
 <josh@joshtriplett.org> <josht@linux.vnet.ibm.com>
@@ -818,6 +825,7 @@ Pratyush Anand <pratyush.anand@gmail.com> <pratyush.anand@st.com>
 Pratyush Yadav <pratyush@kernel.org> <ptyadav@amazon.de>
 Praveen BP <praveenbp@ti.com>
 Pradeep Kumar Chitrapu <quic_pradeepc@quicinc.com> <pradeepc@codeaurora.org>
+Prasad Kumpatla <prasad.kumpatla@oss.qualcomm.com> <quic_pkumpatl@quicinc.com>
 Prasad Sodagudi <quic_psodagud@quicinc.com> <psodagud@codeaurora.org>
 Prashanth K <prashanth.k@oss.qualcomm.com> <quic_prashk@quicinc.com>
 Punit Agrawal <punitagrawal@gmail.com> <punit.agrawal@arm.com>

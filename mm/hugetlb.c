@@ -1251,6 +1251,19 @@ bool __vma_private_lock(struct vm_area_struct *vma)
 		is_vma_resv_set(vma, HPAGE_RESV_OWNER);
 }
 
+static void account_new_hugetlb_folio(struct hstate *h, struct folio *folio)
+{
+	const int nid = folio_nid(folio);
+
+	lockdep_assert_held(&hugetlb_lock);
+	h->nr_huge_pages++;
+	h->nr_huge_pages_node[nid]++;
+	if (folio_test_hugetlb_temporary(folio)) {
+		h->temporary_huge_pages++;
+		h->temporary_huge_pages_node[nid]++;
+	}
+}
+
 void hugetlb_dup_vma_private(struct vm_area_struct *vma)
 {
 	VM_WARN_ON_ONCE_VMA(!vma_is_hugetlb(vma), vma);
@@ -1532,8 +1545,7 @@ void add_hugetlb_folio(struct hstate *h, struct folio *folio,
 				BIT(HPG_cma)), folio);
 
 	INIT_LIST_HEAD(&folio->lru);
-	h->nr_huge_pages++;
-	h->nr_huge_pages_node[nid]++;
+	account_new_hugetlb_folio(h, folio);
 
 	if (adjust_surplus) {
 		h->surplus_huge_pages++;
@@ -1900,22 +1912,6 @@ void free_huge_folio(struct folio *folio)
 	}
 	if (free_subpool)
 		kfree(spool);
-}
-
-/*
- * Must be called with the hugetlb lock held
- */
-static void account_new_hugetlb_folio(struct hstate *h, struct folio *folio)
-{
-	const int nid = folio_nid(folio);
-
-	lockdep_assert_held(&hugetlb_lock);
-	h->nr_huge_pages++;
-	h->nr_huge_pages_node[nid]++;
-	if (folio_test_hugetlb_temporary(folio)) {
-		h->temporary_huge_pages++;
-		h->temporary_huge_pages_node[nid]++;
-	}
 }
 
 void init_new_hugetlb_folio(struct folio *folio)
@@ -4979,8 +4975,8 @@ void hugetlb_split(struct vm_area_struct *vma, struct vm_area_struct *new,
 	i_mmap_assert_write_locked(vma->vm_file->f_mapping);
 
 	/*
-	 * The reservation owner can unmap folios after vm_area_dup().
-	 * Copy the source VMA's flag while holding the file rmap lock.
+	 * The reservation owner can unmap a folio after vm_area_dup(),
+	 * leaving the new VMA without the flag that makes faults fail.
 	 */
 	if (!vma_test(vma, VMA_MAYSHARE_BIT) &&
 	    is_vma_resv_set(vma, HPAGE_RESV_UNMAPPED))
@@ -5368,7 +5364,11 @@ unsigned long move_hugetlb_page_tables(struct vm_area_struct *vma,
 	/* Prevent race with file truncation */
 	hugetlb_vma_lock_write(vma);
 	i_mmap_lock_write(mapping);
-	/* Copy the source VMA's flag even if its PTEs are empty. */
+	/*
+	 * The reservation owner can unmap the source folio before the
+	 * move, leaving the destination VMA without the flag that makes
+	 * faults fail.
+	 */
 	if (!vma_test(vma, VMA_MAYSHARE_BIT) &&
 	    is_vma_resv_set(vma, HPAGE_RESV_UNMAPPED))
 		set_vma_resv_flags(new_vma, HPAGE_RESV_UNMAPPED);

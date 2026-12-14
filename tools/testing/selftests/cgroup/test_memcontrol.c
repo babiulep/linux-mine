@@ -216,7 +216,7 @@ static int alloc_anon_50M_check(const char *cgroup, void *arg)
 		return -1;
 
 	current = cg_read_s64(cgroup, "memory.current");
-	if (current < size)
+	if (current < (s64)size)
 		goto cleanup;
 
 	if (!values_close(size, current, 3))
@@ -250,7 +250,7 @@ static int alloc_pagecache_50M_check(const char *cgroup, void *arg)
 		goto cleanup;
 
 	current = cg_read_s64(cgroup, "memory.current");
-	if (current < size)
+	if (current < (s64)size)
 		goto cleanup;
 
 	file = cg_read_key_s64(cgroup, "memory.stat", "file ");
@@ -1329,7 +1329,7 @@ static int tcp_server(const char *cgroup, void *arg)
 
 	ret = -1;
 	for (;;) {
-		uint8_t buf[0x100000];
+		static uint8_t buf[0x100000];
 
 		if (write(client_sk, buf, sizeof(buf)) <= 0) {
 			if (errno == ECONNRESET)
@@ -1356,10 +1356,15 @@ static int tcp_client(const char *cgroup, unsigned short port)
 	s64 allocated;
 
 	allocated = cg_read_s64(cgroup, "memory.current");
+	if (allocated < 0)
+		return KSFT_FAIL;
+
 	snprintf(servport, sizeof(servport), "%hd", port);
 	ret = getaddrinfo(server, servport, NULL, &ai);
 	if (ret)
 		return ret;
+
+	ret = KSFT_FAIL;
 
 	sk = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
 	if (sk < 0)

@@ -47,6 +47,31 @@
 #define DWC3_DEFAULT_AUTOSUSPEND_DELAY	5000 /* ms */
 
 /**
+ * dwc3_get_forced_role - Role forced by the hardware and Kconfig
+ * @dwc: pointer to our context structure
+ *
+ * Return: the forced role, or USB_DR_MODE_OTG if the role is not forced.
+ */
+static enum usb_dr_mode dwc3_get_forced_role(struct dwc3 *dwc)
+{
+	unsigned int hw_mode = DWC3_GHWPARAMS0_MODE(dwc->hwparams.hwparams0);
+
+	switch (hw_mode) {
+	case DWC3_GHWPARAMS0_MODE_GADGET:
+		return USB_DR_MODE_PERIPHERAL;
+	case DWC3_GHWPARAMS0_MODE_HOST:
+		return USB_DR_MODE_HOST;
+	default:
+		if (IS_ENABLED(CONFIG_USB_DWC3_HOST))
+			return USB_DR_MODE_HOST;
+		else if (IS_ENABLED(CONFIG_USB_DWC3_GADGET))
+			return USB_DR_MODE_PERIPHERAL;
+
+		return USB_DR_MODE_OTG;
+	}
+}
+
+/**
  * dwc3_get_dr_mode - Validates and sets dr_mode
  * @dwc: pointer to our context structure
  */
@@ -59,31 +84,23 @@ static int dwc3_get_dr_mode(struct dwc3 *dwc)
 	if (dwc->dr_mode == USB_DR_MODE_UNKNOWN)
 		dwc->dr_mode = USB_DR_MODE_OTG;
 
-	mode = dwc->dr_mode;
 	hw_mode = DWC3_GHWPARAMS0_MODE(dwc->hwparams.hwparams0);
 
-	switch (hw_mode) {
-	case DWC3_GHWPARAMS0_MODE_GADGET:
-		if (IS_ENABLED(CONFIG_USB_DWC3_HOST)) {
-			dev_err(dev,
-				"Controller does not support host mode.\n");
-			return -EINVAL;
-		}
-		mode = USB_DR_MODE_PERIPHERAL;
-		break;
-	case DWC3_GHWPARAMS0_MODE_HOST:
-		if (IS_ENABLED(CONFIG_USB_DWC3_GADGET)) {
-			dev_err(dev,
-				"Controller does not support device mode.\n");
-			return -EINVAL;
-		}
-		mode = USB_DR_MODE_HOST;
-		break;
-	default:
-		if (IS_ENABLED(CONFIG_USB_DWC3_HOST))
-			mode = USB_DR_MODE_HOST;
-		else if (IS_ENABLED(CONFIG_USB_DWC3_GADGET))
-			mode = USB_DR_MODE_PERIPHERAL;
+	if (hw_mode == DWC3_GHWPARAMS0_MODE_GADGET &&
+	    IS_ENABLED(CONFIG_USB_DWC3_HOST)) {
+		dev_err(dev, "Controller does not support host mode.\n");
+		return -EINVAL;
+	}
+
+	if (hw_mode == DWC3_GHWPARAMS0_MODE_HOST &&
+	    IS_ENABLED(CONFIG_USB_DWC3_GADGET)) {
+		dev_err(dev, "Controller does not support device mode.\n");
+		return -EINVAL;
+	}
+
+	mode = dwc3_get_forced_role(dwc);
+	if (mode == USB_DR_MODE_OTG) {
+		mode = dwc->dr_mode;
 
 		/*
 		 * DWC_usb31 and DWC_usb3 v3.30a and higher do not support OTG
@@ -108,10 +125,12 @@ static int dwc3_get_dr_mode(struct dwc3 *dwc)
 	return 0;
 }
 
-void dwc3_enable_susphy(struct dwc3 *dwc, bool enable)
+static void __dwc3_enable_susphy(struct dwc3 *dwc, bool enable)
 {
 	u32 reg;
 	int i;
+
+	lockdep_assert_held(&dwc->lock);
 
 	for (i = 0; i < dwc->num_usb3_ports; i++) {
 		reg = dwc3_readl(dwc, DWC3_GUSB3PIPECTL(i));
@@ -133,6 +152,13 @@ void dwc3_enable_susphy(struct dwc3 *dwc, bool enable)
 		dwc3_writel(dwc, DWC3_GUSB2PHYCFG(i), reg);
 	}
 }
+
+void dwc3_enable_susphy(struct dwc3 *dwc, bool enable)
+{
+	guard(spinlock_irqsave)(&dwc->lock);
+
+	__dwc3_enable_susphy(dwc, enable);
+}
 EXPORT_SYMBOL_GPL(dwc3_enable_susphy);
 
 void dwc3_set_prtcap(struct dwc3 *dwc, u32 mode, bool ignore_susphy)
@@ -150,7 +176,7 @@ void dwc3_set_prtcap(struct dwc3 *dwc, u32 mode, bool ignore_susphy)
 	hw_mode = DWC3_GHWPARAMS0_MODE(dwc->hwparams.hwparams0);
 	if (hw_mode == DWC3_GHWPARAMS0_MODE_DRD && !ignore_susphy) {
 		if (DWC3_GCTL_PRTCAP(reg) != mode)
-			dwc3_enable_susphy(dwc, false);
+			__dwc3_enable_susphy(dwc, false);
 	}
 
 	reg &= ~(DWC3_GCTL_PRTCAPDIR(DWC3_GCTL_PRTCAP_OTG));
@@ -1537,14 +1563,6 @@ int dwc3_core_init(struct dwc3 *dwc)
 		}
 	}
 
-	if (DWC3_IP_IS(DWC31) || DWC3_IP_IS(DWC32)) {
-		for (int i = 0; i < dwc->num_usb3_ports; i++) {
-			reg = dwc3_readl(dwc, DWC3_LLINKDBGCTRL(i));
-			reg |= DWC3_LLINKDBGCTRL_RETRY_DP;
-			dwc3_writel(dwc, DWC3_LLINKDBGCTRL(i), reg);
-		}
-	}
-
 	/*
 	 * STAR 9001346572: This issue affects DWC_usb31 versions 1.80a and
 	 * prior. When an active endpoint not currently cached in the host
@@ -1644,7 +1662,7 @@ static int dwc3_core_get_phy(struct dwc3 *dwc)
 		}
 	}
 
-	return 0;
+	return dwc3_post_phy_registration(dwc);
 }
 
 static int dwc3_core_init_mode(struct dwc3 *dwc)
@@ -1655,7 +1673,8 @@ static int dwc3_core_init_mode(struct dwc3 *dwc)
 
 	switch (dwc->dr_mode) {
 	case USB_DR_MODE_PERIPHERAL:
-		dwc3_set_prtcap(dwc, DWC3_GCTL_PRTCAP_DEVICE, false);
+		scoped_guard(spinlock_irqsave, &dwc->lock)
+			dwc3_set_prtcap(dwc, DWC3_GCTL_PRTCAP_DEVICE, false);
 
 		if (dwc->usb2_phy)
 			otg_set_vbus(dwc->usb2_phy->otg, false);
@@ -1667,7 +1686,8 @@ static int dwc3_core_init_mode(struct dwc3 *dwc)
 			return dev_err_probe(dev, ret, "failed to initialize gadget\n");
 		break;
 	case USB_DR_MODE_HOST:
-		dwc3_set_prtcap(dwc, DWC3_GCTL_PRTCAP_HOST, false);
+		scoped_guard(spinlock_irqsave, &dwc->lock)
+			dwc3_set_prtcap(dwc, DWC3_GCTL_PRTCAP_HOST, false);
 
 		if (dwc->usb2_phy)
 			otg_set_vbus(dwc->usb2_phy->otg, true);
@@ -1795,12 +1815,6 @@ static void dwc3_get_properties(struct dwc3 *dwc)
 
 	dwc->sysdev_is_parent = device_property_read_bool(dev,
 				"linux,sysdev_is_parent");
-	if (dwc->sysdev_is_parent)
-		dwc->sysdev = dwc->dev->parent;
-	else
-		dwc->sysdev = dwc->dev;
-
-	dwc->sys_wakeup = device_may_wakeup(dwc->sysdev);
 
 	dwc->has_lpm_erratum = device_property_read_bool(dev,
 				"snps,has-lpm-erratum");
@@ -1836,9 +1850,6 @@ static void dwc3_get_properties(struct dwc3 *dwc)
 				&tx_max_burst_prd);
 	device_property_read_u16(dev, "num-hc-interrupters",
 				 &num_hc_interrupters);
-	/* DWC3 core allowed to have a max of 8 interrupters */
-	if (num_hc_interrupters > 8)
-		num_hc_interrupters = 8;
 
 	dwc->do_fifo_resize = device_property_read_bool(dev,
 							"tx-fifo-resize");
@@ -2035,6 +2046,19 @@ static void dwc3_check_params(struct dwc3 *dwc)
 			break;
 		}
 	}
+
+	/* DWC3 core allowed to have a max of 8 interrupters */
+	if (dwc->num_hc_interrupters > 8)
+		dwc->num_hc_interrupters = 8;
+}
+
+static bool dwc3_role_is_fixed(struct dwc3 *dwc)
+{
+	if (dwc->dr_mode == USB_DR_MODE_HOST ||
+	    dwc->dr_mode == USB_DR_MODE_PERIPHERAL)
+		return true;
+
+	return dwc3_get_forced_role(dwc) != USB_DR_MODE_OTG;
 }
 
 static struct extcon_dev *dwc3_get_extcon(struct dwc3 *dwc)
@@ -2064,6 +2088,10 @@ static struct extcon_dev *dwc3_get_extcon(struct dwc3 *dwc)
 	 */
 	if (IS_ENABLED(CONFIG_USB_ROLE_SWITCH) &&
 	    device_property_read_bool(dev, "usb-role-switch"))
+		return NULL;
+
+	/* An extcon is only used for role switching in OTG mode */
+	if (dwc3_role_is_fixed(dwc))
 		return NULL;
 
 	/*
@@ -2349,8 +2377,14 @@ int dwc3_core_probe(const struct dwc3_probe_data *data)
 	dwc->regs_size	= resource_size(&dwc_res);
 
 	dwc3_get_properties(dwc);
-
 	dwc3_get_software_properties(dwc, &data->properties);
+
+	if (dwc->sysdev_is_parent)
+		dwc->sysdev = dwc->dev->parent;
+	else
+		dwc->sysdev = dwc->dev;
+
+	dwc->sys_wakeup = device_may_wakeup(dwc->sysdev);
 
 	spin_lock_init(&dwc->lock);
 
@@ -2483,11 +2517,26 @@ err_put_psy:
 }
 EXPORT_SYMBOL_GPL(dwc3_core_probe);
 
+/*
+ * List of compatibles, which have "synopsys,dwc3" as a fallback
+ * compatible, but have a vendor specific glue driver that should
+ * be used instead of this one.
+ */
+static const char *const dwc3_compatible_blocklist[] = {
+	"rockchip,rk3588-dwc3",
+	"rockchip,rk3576-dwc3",
+};
+
 static int dwc3_probe(struct platform_device *pdev)
 {
 	struct dwc3_probe_data probe_data = {};
 	struct resource *res;
 	struct dwc3 *dwc;
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(dwc3_compatible_blocklist); i++)
+		if (device_is_compatible(&pdev->dev, dwc3_compatible_blocklist[i]))
+			return -ENODEV;
 
 	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
 	if (!res) {

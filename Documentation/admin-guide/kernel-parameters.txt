@@ -1134,7 +1134,7 @@ Kernel parameters
 			It will be ignored when crashkernel=X,high is not used
 			or memory reserved is below 4G.
 	crashkernel=size[KMG],cma
-			[KNL, X86, ARM64, RISCV, PPC] Reserve additional crash
+			[KNL, X86, ARM64, RISCV, PPC, S390] Reserve additional crash
 			kernel memory from CMA. Existing hugetlb_cma memory is
 			used first, and dedicated CMA areas are reserved for any
 			remaining amount. For example:
@@ -3187,6 +3187,11 @@ Kernel parameters
 			Enables or disables Kexec HandOver.
 			"0" | "off" | "n" - kexec handover is disabled
 			"1" | "on" | "y" - kexec handover is enabled
+
+			KHO is an expert feature and should not be enabled on
+			general-purpose systems by default. Enabling it restricts
+			memory use even if no KHO kexec is performed.
+			See Documentation/admin-guide/mm/kho.rst.
 
 	kho_bootmem=	[KEXEC,EARLY]
 			Format: ll[KMG],mm[KMG],nn[KMG] | nn%
@@ -8102,16 +8107,18 @@ Kernel parameters
 			for more details.
 
 	transparent_hugepage_shmem= [KNL]
-			Format: [always|within_size|advise|never|deny|force]
+			Format: [always|within_size|advise|never]
 			Can be used to control the hugepage allocation policy for
-			the internal shmem mount.
+			the internal shmem mount. An invalid value falls back to
+			never, regardless of the configured default.
 			See Documentation/admin-guide/mm/transhuge.rst
 			for more details.
 
 	transparent_hugepage_tmpfs= [KNL]
 			Format: [always|within_size|advise|never]
 			Can be used to control the default hugepage allocation policy
-			for the tmpfs mount.
+			for the tmpfs mount. An invalid value falls back to never,
+			regardless of the configured default.
 			See Documentation/admin-guide/mm/transhuge.rst
 			for more details.
 

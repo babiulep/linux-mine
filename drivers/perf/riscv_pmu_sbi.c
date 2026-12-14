@@ -137,11 +137,10 @@ static struct attribute_group riscv_cdeleg_pmu_format_group = {
 	.attrs = riscv_cdeleg_pmu_formats_attr,
 };
 
-#define RVPMU_EVENT_ATTR_RESOLVE(m) #m
 #define RVPMU_EVENT_CMASK_ATTR(_name, _var, config, mask) \
 	PMU_EVENT_ATTR_STRING(_name, rvpmu_event_attr_##_var, \
-			      "event=" RVPMU_EVENT_ATTR_RESOLVE(config) \
-			      ",counterid_mask=" RVPMU_EVENT_ATTR_RESOLVE(mask))
+			      "event=" __stringify(config) \
+			      ",counterid_mask=" __stringify(mask))
 
 #define RVPMU_EVENT_ATTR_PTR(name) (&rvpmu_event_attr_##name.attr.attr)
 
@@ -173,10 +172,7 @@ static unsigned int riscv_pmu_irq;
 
 /* Cache the available counters in a bitmask */
 static DECLARE_BITMAP(cmask, RISCV_MAX_COUNTERS);
-/*
- * Cache the available firmware counters in another bitmask.  Using
- * RISCV_MAX_COUNTERS for the maximum is overkill.
- */
+/* Cache the available firmware counters in another bitmask */
 static DECLARE_BITMAP(firmware_cmask, RISCV_MAX_COUNTERS);
 
 static int sbi_pmu_event_find_cache(u64 config);
@@ -801,8 +797,8 @@ static int rvpmu_sbi_ctr_get_idx(struct perf_event *event)
 	struct cpu_hw_events *cpuc = this_cpu_ptr(rvpmu->hw_events);
 	struct sbiret ret;
 	int idx, i;
-	u64 cbase = 0;
-	unsigned long ctr_mask = *rvpmu->cmask;
+	u64 cbase = 0, cmask = 0;
+	const unsigned long *ctr_mask = rvpmu->cmask;
 	unsigned long cflags = 0;
 
 	cflags = rvpmu_sbi_get_filter_flags(event);
@@ -818,24 +814,26 @@ static int rvpmu_sbi_ctr_get_idx(struct perf_event *event)
 	if ((hwc->flags & PERF_EVENT_FLAG_LEGACY) && (event->attr.type == PERF_TYPE_HARDWARE)) {
 		if (event->attr.config == PERF_COUNT_HW_CPU_CYCLES) {
 			cflags |= SBI_PMU_CFG_FLAG_SKIP_MATCH;
-			ctr_mask = 1;
+			cmask = 1;
 		} else if (event->attr.config == PERF_COUNT_HW_INSTRUCTIONS) {
 			cflags |= SBI_PMU_CFG_FLAG_SKIP_MATCH;
-			ctr_mask = BIT(CSR_INSTRET - CSR_CYCLE);
+			cmask = BIT(CSR_INSTRET - CSR_CYCLE);
 		}
+	} else if (pmu_sbi_is_fw_event(event)) {
+		ctr_mask = firmware_cmask;
 	}
 
 	/* retrieve the available counter index */
-	if (ctr_mask) {
-		ret = pmu_sbi_ctr_cfg_match(cbase, ctr_mask, cflags, hwc->event_base,
+	if (cmask) {
+		ret = pmu_sbi_ctr_cfg_match(cbase, cmask, cflags, hwc->event_base,
 					    hwc->config);
 	} else {
 		ret.error = SBI_ERR_NOT_SUPPORTED;
 		for (i = 0; i < BITS_TO_LONGS(RISCV_MAX_COUNTERS); i++) {
-			if (!rvpmu->cmask[i])
+			if (!ctr_mask[i])
 				continue;
 			cbase = i * BITS_PER_LONG;
-			ret = pmu_sbi_ctr_cfg_match(cbase, rvpmu->cmask[i], cflags,
+			ret = pmu_sbi_ctr_cfg_match(cbase, ctr_mask[i], cflags,
 						    hwc->event_base, hwc->config);
 			if (!ret.error)
 				break;
@@ -848,7 +846,7 @@ static int rvpmu_sbi_ctr_get_idx(struct perf_event *event)
 	}
 
 	idx = ret.value;
-	if (!test_bit(idx, &ctr_mask) || !pmu_ctr_list[idx].value)
+	if (!test_bit(idx, ctr_mask) || !pmu_ctr_list[idx].value)
 		return -ENOENT;
 
 	/* Additional sanity check for the counter id */
@@ -1221,6 +1219,7 @@ static int rvpmu_sbi_get_ctrinfo(u32 nsbi_ctr, u32 *num_fw_ctr, u32 *num_hw_ctr)
 			/* The logical counter ids are not expected to be contiguous */
 			continue;
 
+		cinfo.value = ret.value;
 		if (cinfo.type == SBI_PMU_CTR_TYPE_FW) {
 			/* FW counters use SBI logical ids; skip any that collide */
 			if (bitmap_read(cmask, i, 1)) {
@@ -1630,10 +1629,10 @@ static int rvpmu_deleg_find_ctrs(void)
 }
 
 /*
- * The json file must correctly specify counter 0 or counter 2 is available
- * in the counter lists for cycle/instret events. Otherwise, the drivers have
- * no way to figure out if a fixed counter must be used and pick a programmable
- * counter if available.
+ * The fixed counters count cycles/instret whatever the event code is. Thus, a
+ * fixed counter is used only if the counter list in the json (or config2)
+ * names nothing but counter 0 or counter 2. Otherwise, a programmable counter
+ * is picked if available.
  */
 static int get_deleg_fixed_hw_idx(struct cpu_hw_events *cpuc, struct perf_event *event)
 {
@@ -1650,6 +1649,8 @@ static int get_deleg_fixed_hw_idx(struct cpu_hw_events *cpuc, struct perf_event 
 			idx = 2; /* IR counter */
 		else
 			return -EINVAL;
+	} else if (event->attr.config2 & ~GENMASK_ULL(MAX_FIXED_HW_CTR_ID, 0)) {
+		return -EINVAL;
 	} else if (event->attr.config2 & RISCV_PMU_CYCLE_FIXED_CTR_MASK) {
 		idx = 0; /* CY counter */
 	} else if (event->attr.config2 & RISCV_PMU_INSTRUCTION_FIXED_CTR_MASK) {
@@ -1687,9 +1688,10 @@ static int get_deleg_next_hpm_hw_idx(struct cpu_hw_events *cpuc, struct perf_eve
 	case PERF_TYPE_RAW:
 		/*
 		 * Mask off the counters that can't monitor this event (specified via json)
-		 * The counter mask for this event is set in config2 via the property 'Counter'
-		 * in the json file or manual configuration of config2. If the config2 is not set,
-		 * it is assumed all the available hpmcounters can monitor this event.
+		 * The counter mask for this event is set in config2 via the property
+		 * 'CounterIDMask' in the json file or manual configuration of config2. If the
+		 * config2 is not set, it is assumed all the available hpmcounters can monitor
+		 * this event.
 		 * Note: This assumption may fail for virtualization use case where they hypervisor
 		 * (e.g. KVM) virtualizes the counter. Any event to counter mapping provided by the
 		 * guest is meaningless from a hypervisor perspective. Thus, the hypervisor doesn't
@@ -1753,7 +1755,11 @@ static int rvpmu_deleg_ctr_get_idx(struct perf_event *event)
 			/* Priv mode filter bits are only available if smcntrpmf is present */
 			if (riscv_isa_extension_available(NULL, SMCNTRPMF))
 				goto found_idx;
-			else
+			/*
+			 * Without smcntrpmf, the fixed counters can't honour exclude_*;
+			 * use a programmable counter if any filtering was requested.
+			 */
+			if (!get_deleg_priv_filter_bits(event))
 				goto skip_update;
 		}
 	}
@@ -1883,6 +1889,7 @@ static int rvpmu_starting_cpu(unsigned int cpu, struct hlist_node *node)
 {
 	struct riscv_pmu *pmu = hlist_entry_safe(node, struct riscv_pmu, node);
 	struct cpu_hw_events *cpu_hw_evt = this_cpu_ptr(pmu->hw_events);
+	int i;
 
 	/*
 	 * We keep enabling userspace access to CYCLE, TIME and INSTRET via the
@@ -1898,8 +1905,12 @@ static int rvpmu_starting_cpu(unsigned int cpu, struct hlist_node *node)
 		rvpmu_deleg_ctr_stop_mask(cmask[0]);
 		if (riscv_pmu_sbi_available()) {
 			/* Stop the firmware counters as well */
-			sbi_ecall(SBI_EXT_PMU, SBI_EXT_PMU_COUNTER_STOP, 0, firmware_cmask,
-				  0, 0, 0, 0);
+			for (i = 0; i < BITS_TO_LONGS(RISCV_MAX_COUNTERS); i++) {
+				if (!firmware_cmask[i])
+					continue;
+				sbi_ecall(SBI_EXT_PMU, SBI_EXT_PMU_COUNTER_STOP,
+					  i * BITS_PER_LONG, firmware_cmask[i], 0);
+			}
 		}
 	} else {
 		rvpmu_sbi_stop_all(pmu);

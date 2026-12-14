@@ -943,6 +943,23 @@ static const struct latch_tree_ops bpf_tree_ops = {
 	.comp	= bpf_tree_comp,
 };
 
+static int bpf_tree_comp_start(void *key, struct latch_tree_node *n)
+{
+	unsigned long addr = (unsigned long)key;
+	unsigned long start = bpf_get_ksym_start(n);
+
+	if (addr < start)
+		return -1;
+	if (addr > start)
+		return 1;
+	return 0;
+}
+
+static const struct latch_tree_ops bpf_tree_start_ops = {
+	.less	= bpf_tree_less,
+	.comp	= bpf_tree_comp_start,
+};
+
 static DEFINE_SPINLOCK(bpf_lock);
 static LIST_HEAD(bpf_kallsyms);
 static struct latch_tree_root bpf_tree __cacheline_aligned;
@@ -1107,28 +1124,44 @@ out:
 	return e;
 }
 
-int bpf_get_kallsym(unsigned int symnum, unsigned long *value, char *type,
-		    char *sym)
+int bpf_get_kallsym(struct bpf_kallsym_cursor *cursor, loff_t pos,
+		    bool first, unsigned long *value, char *type, char *sym)
 {
+	struct latch_tree_node *node;
+	unsigned long addr = 0;
 	struct bpf_ksym *ksym;
-	unsigned int it = 0;
 	int ret = -ERANGE;
 
 	if (!bpf_jit_kallsyms_enabled())
 		return ret;
 
-	rcu_read_lock();
-	list_for_each_entry_rcu(ksym, &bpf_kallsyms, lnode) {
-		if (it++ != symnum)
-			continue;
+	/* Start at zero for the first position, otherwise resume the walk. */
+	if (first)
+		goto lookup_ready;
 
-		strscpy(sym, ksym->name, KSYM_NAME_LEN);
-
-		*value = ksym->start;
-		*type  = BPF_SYM_ELF_TYPE;
-
-		ret = 0;
+	addr = cursor->addr;
+	switch (pos - cursor->pos) {
+	case 0: /* Retry the saved address. */
 		break;
+	case 1: /* Select a start address strictly after the saved one. */
+		/* Wraparound impossible, BPF JIT symbols always < ULONG_MAX. */
+		addr++;
+		break;
+	default:
+		return -ERANGE;
+	}
+
+lookup_ready:
+	rcu_read_lock();
+	node = latch_tree_find_ge((void *)addr, &bpf_tree, &bpf_tree_start_ops);
+	if (node) {
+		ksym = container_of(node, struct bpf_ksym, tnode);
+		strscpy(sym, ksym->name, KSYM_NAME_LEN);
+		cursor->pos = pos;
+		cursor->addr = ksym->start;
+		*value = cursor->addr;
+		*type  = BPF_SYM_ELF_TYPE;
+		ret = 0;
 	}
 	rcu_read_unlock();
 
@@ -2024,6 +2057,16 @@ bool bpf_insn_fault_unwinds(const struct bpf_verifier_env *env, const struct bpf
 		return false;
 	insn_idx += prog->aux->subprog_start;
 	return env->insn_aux_data[insn_idx].fault_unwinds;
+}
+
+bool bpf_insn_maybe_misaligned(const struct bpf_verifier_env *env, const struct bpf_prog *prog,
+			       int insn_idx)
+{
+	/* sanitize_dead_code() can replace a marked insn with a jump */
+	if (!env || BPF_CLASS(prog->insnsi[insn_idx].code) != BPF_STX)
+		return false;
+	insn_idx += prog->aux->subprog_start;
+	return env->insn_aux_data[insn_idx].maybe_misaligned;
 }
 
 /* The first insn of the landing pad of @prog that releases nothing, or 0 if it has none */
@@ -4169,6 +4212,25 @@ static noinline void bpf_prog_report_may_goto_violation(void)
 #endif
 }
 
+/* The atomic insn at @ip took a fault and is skipped */
+void bpf_prog_report_misaligned(unsigned long ip)
+{
+#ifdef CONFIG_BPF_SYSCALL
+	struct bpf_stream_stage ss;
+	struct bpf_prog *prog;
+
+	guard(rcu)();
+	prog = bpf_prog_ksym_find(ip);
+	if (!prog)
+		return;
+	prog = bpf_prog_find_main(prog);
+	bpf_stream_stage(ss, prog, BPF_STDERR, ({
+		bpf_stream_printk(ss, "ERROR: Misaligned or invalid atomic access\n");
+		bpf_stream_dump_stack(ss);
+	}));
+#endif
+}
+
 /* Called by a recursive subprog that finds no room, see bpf_insert_recursion_checks() */
 u64 bpf_prog_report_recursion(void)
 {
@@ -4194,7 +4256,7 @@ u64 bpf_prog_report_recursion(void)
  * that has ->cancelled() gets the call, see pad_reports() in pads.c. It runs in the context of the
  * program, with the locks of the kernel code that called the program.
  */
-u64 bpf_prog_report_cancelled(struct bpf_prog_aux *aux)
+BPF_CALL_1(bpf_prog_report_cancelled, struct bpf_prog_aux *, aux)
 {
 	aux->st_ops->cancelled(aux->prog);
 	return 0;
