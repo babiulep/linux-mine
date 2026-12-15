@@ -2254,7 +2254,7 @@ Kernel parameters
 	hugetlb_free_vmemmap=
 			[KNL] Requires CONFIG_HUGETLB_PAGE_OPTIMIZE_VMEMMAP
 			enabled.
-			Control if HugeTLB Vmemmap Optimization (HVO) is enabled.
+			Control if Hugepage Vmemmap Optimization (HVO) for HugeTLB is enabled.
 			Allows heavy hugetlb users to free up some more
 			memory (7 * PAGE_SIZE for each 2MB hugetlb page).
 			Format: { on | off (default) }
@@ -3944,6 +3944,16 @@ Kernel parameters
 	machtype=	[Loongson] Share the same kernel image file between
 			different yeeloong laptops.
 			Example: machtype=lemote-yeeloong-2f-7inch
+
+	marvel_io7_poke=
+			[ALPHA,SMP] On Marvel, do the console's periodic
+			POx_SCRATCH reads of each IO7 from a timer on the
+			console's primary CPU. The PALcode does these reads
+			only while the console's CPU rendezvous flag is set,
+			and Linux clears the flag at boot. Default is 1; 0
+			disables the timer.
+			The parameter can also be changed at run time, but
+			setting it to 1 has no effect if it was 0 at boot.
 
 	maxcpus=	[SMP,EARLY] Maximum number of processors that an SMP kernel
 			will bring up during bootup.  maxcpus=n : n >= 0 limits
@@ -8012,13 +8022,6 @@ Kernel parameters
 
 			NB: Both the mapped address and size must be page aligned for the architecture.
 
-			Multiple trace_instance= options can be specified to
-			create multiple instances. If the same instance name is
-			specified more than once, the latter one will override
-			any earlier definitions for that instance. This allows
-			overriding an instance configuration that was defined
-			earlier on the command line or via bootconfig.
-
 			See also Documentation/trace/debugging.rst
 
 
@@ -8037,25 +8040,6 @@ Kernel parameters
 
 			See also Documentation/trace/ftrace.rst "trace options"
 			section.
-
-	trace_remote=[remote-info]
-			[FTRACE] Configure a trace remote instance at boot.
-			Format: <name>[^option1[^option2...]][,event1[,event2...]]
-
-			Supported options:
-
-			dump_on_panic   - Enable dumping the trace buffer on
-					  panic.
-			dmesg           - Redirect tracing output to dmesg.
-			buf_size=<size> - Set the trace buffer size (e.g. 2M).
-			poll=<ms>       - Set the trace remote polling interval
-					  in milliseconds.
-
-			Events are a comma-separated list of events to enable.
-			If events are specified, tracing is automatically enabled.
-
-			Multiple remotes can be configured by specifying this
-			parameter multiple times.
 
 	trace_trigger=[trigger-list]
 			[FTRACE] Add an event trigger on specific events.

@@ -1188,14 +1188,13 @@ struct dwc3_glue_ops {
  * @async_callbacks: if set, indicate that async callbacks will be used.
  * @enable_usb2_transceiver_delay: Set to insert a delay before the
  *			assertion of the TxValid signal during a HS Chirp.
- * @sys_wakeup: set if the device may do system wakeup.
+ * @wakeup_masked: set if system wakeup is masked during suspend.
  * @wakeup_configured: set if the device is configured for remote wakeup.
  * @suspended: set to track suspend event due to U3/L2.
  * @susphy_state: state of DWC3_GUSB2PHYCFG_SUSPHY + DWC3_GUSB3PIPECTL_SUSPHY
  *		  before PM suspend.
  * @xhci_power_lost: the core was powered off for system suspend; xHCI
  *		     must not try to restore its state on resume
- * @skip_phy_init: set to skip phy management by xHCI stack
  * @imod_interval: set the interrupt moderation interval in 250ns
  *			increments or 0 to disable.
  * @max_cfg_eps: current max number of IN eps used across all USB configs.
@@ -1452,7 +1451,7 @@ struct dwc3 {
 	);
 	unsigned		enable_usb2_transceiver_delay:1;
 	unsigned		async_callbacks:1;
-	unsigned		sys_wakeup:1;
+	unsigned		wakeup_masked:1;
 	unsigned		wakeup_configured:1;
 	unsigned		suspended:1;
 	unsigned		susphy_state:1;

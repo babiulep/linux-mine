@@ -27,7 +27,6 @@
 #include <linux/miscdevice.h>
 #include <linux/slab.h>
 #include <linux/sysfb.h>
-#include <linux/vt.h>
 #include <linux/acpi.h>
 #include <linux/uaccess.h>
 #include <linux/vgaarb.h>

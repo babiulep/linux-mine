@@ -64,13 +64,8 @@ properties:
       Debouncing periods in microseconds, one period per interrupt
       bank found in the controller
     $ref: /schemas/types.yaml#/definitions/uint32-array
-<<<<<<< HEAD
-    minItems: 2
-    maxItems: 10
-=======
     minItems: 1
-    maxItems: 11
->>>>>>> devel
+    maxItems: 10
 
 patternProperties:
   # It's pretty scary, but the basic idea is that:
@@ -140,15 +135,10 @@ allOf:
     then:
       properties:
         interrupts:
-<<<<<<< HEAD
           minItems: 10
           maxItems: 10
-=======
-          minItems: 11
-          maxItems: 11
         input-debounce:
           minItems: 2
->>>>>>> devel
 
   - if:
       properties:

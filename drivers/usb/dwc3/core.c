@@ -1735,26 +1735,13 @@ static void dwc3_core_exit_mode(struct dwc3 *dwc)
 	dwc3_set_prtcap(dwc, DWC3_GCTL_PRTCAP_DEVICE, true);
 }
 
-static void dwc3_get_software_properties(struct dwc3 *dwc,
-					 const struct dwc3_properties *properties)
+static void dwc3_get_software_properties(struct dwc3 *dwc)
 {
 	struct device *tmpdev;
 	u16 gsbuscfg0_reqinfo;
 	int ret;
 
-	if (properties->needs_full_reinit)
-		dwc->needs_full_reinit = true;
-
-	if (properties->skip_phy_init)
-		dwc->skip_phy_init = true;
-
 	dwc->gsbuscfg0_reqinfo = DWC3_GSBUSCFG0_REQINFO_UNSPECIFIED;
-
-	if (properties->gsbuscfg0_reqinfo !=
-	    DWC3_GSBUSCFG0_REQINFO_UNSPECIFIED) {
-		dwc->gsbuscfg0_reqinfo = properties->gsbuscfg0_reqinfo;
-		return;
-	}
 
 	/*
 	 * Iterate over all parent nodes for finding swnode properties
@@ -2377,14 +2364,15 @@ int dwc3_core_probe(const struct dwc3_probe_data *data)
 	dwc->regs_size	= resource_size(&dwc_res);
 
 	dwc3_get_properties(dwc);
-	dwc3_get_software_properties(dwc, &data->properties);
+	dwc3_get_software_properties(dwc);
+
+	if (data->fixup_properties)
+		data->fixup_properties(dwc, &dwc->properties);
 
 	if (dwc->sysdev_is_parent)
 		dwc->sysdev = dwc->dev->parent;
 	else
 		dwc->sysdev = dwc->dev;
-
-	dwc->sys_wakeup = device_may_wakeup(dwc->sysdev);
 
 	spin_lock_init(&dwc->lock);
 
@@ -2553,7 +2541,6 @@ static int dwc3_probe(struct platform_device *pdev)
 
 	probe_data.dwc = dwc;
 	probe_data.res = res;
-	probe_data.properties = DWC3_DEFAULT_PROPERTIES;
 
 	return dwc3_core_probe(&probe_data);
 }
@@ -2923,12 +2910,39 @@ void dwc3_pm_complete(struct dwc3 *dwc)
 		reg |= DWC3_GUCTL3_SPLITDISABLE;
 		dwc3_writel(dwc, DWC3_GUCTL3, reg);
 	}
+
+	if (dwc->wakeup_masked) {
+		device_wakeup_enable(dwc->sysdev);
+		dwc->wakeup_masked = false;
+	}
 }
 EXPORT_SYMBOL_GPL(dwc3_pm_complete);
 
 int dwc3_pm_prepare(struct dwc3 *dwc)
 {
 	struct device *dev = dwc->dev;
+
+	/*
+	 * Prevent unwanted system wakeup from connection detection when no
+	 * gadget driver is bound.
+	 */
+	if (dwc->current_dr_role == DWC3_GCTL_PRTCAP_DEVICE &&
+	    !dwc->gadget_driver && device_may_wakeup(dwc->sysdev)) {
+		device_wakeup_disable(dwc->sysdev);
+		dwc->wakeup_masked = true;
+
+		/*
+		 * Don't let the parent sysdev (e.g. PCI) stay runtime
+		 * suspended so it sees the masked wakeup at suspend.
+		 */
+		if (dwc->sysdev != dev)
+			return 0;
+	}
+
+	/* Let xhci follow the controller's wakeup setting */
+	if (dwc->current_dr_role == DWC3_GCTL_PRTCAP_HOST && dwc->xhci)
+		device_set_wakeup_enable(&dwc->xhci->dev,
+					 device_may_wakeup(dwc->sysdev));
 
 	/*
 	 * Indicate to the PM core that it may safely leave the device in

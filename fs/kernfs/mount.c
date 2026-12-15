@@ -307,8 +307,6 @@ static int kernfs_fill_super(struct super_block *sb, struct kernfs_fs_context *k
 	struct dentry *root;
 
 	info->sb = sb;
-	/* No ACLs here, and with SB_POSIXACL the VFS skips the umask */
-	sb->s_flags &= ~SB_POSIXACL;
 	sb->s_blocksize = PAGE_SIZE;
 	sb->s_blocksize_bits = PAGE_SHIFT;
 	sb->s_magic = kfc->magic;

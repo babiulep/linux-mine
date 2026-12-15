@@ -3574,10 +3574,10 @@ done:
 	if (*iter || last)
 		reset_mm_stats(walk, last);
 
-	spin_unlock(&mm_list->lock);
-
 	if (mm && first)
 		reset_bloom_filter(mm_state, walk->seq + 1);
+
+	spin_unlock(&mm_list->lock);
 
 	if (*iter)
 		mmdrop(*iter);
@@ -5008,68 +5008,6 @@ unlock:
 	}
 }
 
-bool recheck_lru_gen_max_memcg(struct mem_cgroup *memcg, int nid)
-{
-	struct lruvec *lruvec = mem_cgroup_lruvec(memcg, NODE_DATA(nid));
-	int type;
-
-	for (type = 0; type < ANON_AND_FILE; type++) {
-		if (get_nr_gens(lruvec, type) != MAX_NR_GENS)
-			return false;
-	}
-
-	return true;
-}
-
-static void try_to_inc_max_seq_nowalk(struct mem_cgroup *memcg,
-				      struct lruvec *lruvec)
-{
-	struct lru_gen_mm_list *mm_list = get_mm_list(memcg);
-	struct lru_gen_mm_state *mm_state = get_mm_state(lruvec);
-	int swappiness = mem_cgroup_swappiness(memcg);
-	DEFINE_MAX_SEQ(lruvec);
-	bool success = false;
-
-	/*
-	 * We are not iterating the mm_list here, updating mm_state->seq is just
-	 * to make mm walkers work properly.
-	 */
-	if (mm_state) {
-		spin_lock(&mm_list->lock);
-		VM_WARN_ON_ONCE(mm_state->seq + 1 < max_seq);
-		if (max_seq > mm_state->seq) {
-			mm_state->head = NULL;
-			mm_state->tail = NULL;
-			WRITE_ONCE(mm_state->seq, mm_state->seq + 1);
-			success = true;
-		}
-		spin_unlock(&mm_list->lock);
-	} else {
-		success = true;
-	}
-
-	if (success)
-		inc_max_seq(lruvec, max_seq, swappiness);
-}
-
-/*
- * We need to ensure that the folios of child memcg can be reparented to the
- * same gen of the parent memcg, so the gens of the parent memcg needed be
- * incremented to the MAX_NR_GENS before reparenting.
- */
-void max_lru_gen_memcg(struct mem_cgroup *memcg, int nid)
-{
-	struct lruvec *lruvec = mem_cgroup_lruvec(memcg, NODE_DATA(nid));
-	int type;
-
-	for (type = 0; type < ANON_AND_FILE; type++) {
-		while (get_nr_gens(lruvec, type) < MAX_NR_GENS) {
-			try_to_inc_max_seq_nowalk(memcg, lruvec);
-			cond_resched();
-		}
-	}
-}
-
 /*
  * Compared to traditional LRU, MGLRU faces the following challenges:
  *
@@ -5095,15 +5033,9 @@ void max_lru_gen_memcg(struct mem_cgroup *memcg, int nid)
  * during reparenting.
  *
  * The same generation has different meanings in the parent and child memcg,
- * so this compromise method will cause the LRU inversion problem. But as the
- * system runs, this problem will be fixed automatically.
- *
- * Move all MAX_NR_GENS lists, not only the gens from min_seq to max_seq.
- * An earlier reparenting can leave a folio whose gen is older than the list
- * it is on. Once min_seq passes that gen, sort_folio() puts the folio on the
- * list for max_seq + 1, where it stays until the next aging. If that list
- * were skipped, the folio would stay behind on a memcg that is about to be
- * freed. The parent has MAX_NR_GENS gens here, so every index is valid in it.
+ * so this compromise method will cause the LRU inversion problem. Subsequent
+ * aging and reclaim will gradually correct this. For the same reason, move
+ * all MAX_NR_GENS lists regardless of the [min_seq, max_seq] range.
  */
 static void __lru_gen_reparent_memcg(struct lruvec *child_lruvec, struct lruvec *parent_lruvec,
 				     int zone, int type)
@@ -5600,13 +5532,18 @@ static bool lru_gen_imbalanced(struct lruvec *lruvec, struct scan_control *sc,
 		swappiness = MAX_SWAPPINESS + 1;
 
 	for_each_evictable_type(type, swappiness) {
-		unsigned long seq;
+		unsigned long seq = min_seq[type], end = seq + MAX_NR_GENS;
 
-		youngest += lruvec_gen_size(lrugen, type, max_seq,
-					    sc->reclaim_idx + 1);
-		for (seq = min_seq[type]; seq < max_seq; seq++)
-			old += lruvec_gen_size(lrugen, type, seq,
-					       sc->reclaim_idx + 1);
+		/* Reparenting may leave folios in generations beyond max_seq */
+		for (; seq < end; seq++) {
+			long size = lruvec_gen_size(lrugen, type, seq,
+					sc->reclaim_idx + 1);
+
+			if (seq < max_seq)
+				old += size;
+			else
+				youngest += size;
+		}
 	}
 
 	/* the vast majority of pages sit in the youngest gen */
@@ -5712,12 +5649,12 @@ static bool try_to_shrink_lruvec(struct lruvec *lruvec, struct scan_control *sc)
 	bool need_rotate = false, should_age = false, retried = false;
 	int swappiness = get_swappiness(lruvec, sc);
 	struct mem_cgroup *memcg = lruvec_memcg(lruvec);
-	/*
-	 * Avoid aging the lagging, unpreferred type at extreme swappiness;
-	 * rely on imbalanced aging once priority reaches AGING_PRIORITY
-	 */
+	bool extreme_swappiness = swappiness <= MIN_SWAPPINESS + 1 ||
+				  swappiness >= MAX_SWAPPINESS;
+
+	/* Defer drained aging at extreme swappiness until pressure increases */
 	bool allow_drained_age = sc->priority < DEF_PRIORITY &&
-		swappiness > MIN_SWAPPINESS + 1 && swappiness < MAX_SWAPPINESS;
+		(!extreme_swappiness || sc->priority <= AGING_PRIORITY);
 
 	/*
 	 * Proactive reclaim initiated by userspace for anonymous memory only.

@@ -248,6 +248,7 @@ Hardware Monitoring Kernel Drivers
    qnap-mcu-hwmon
    raspberrypi-hwmon
    raspberrypi-pmic-hwmon
+   razer_pwm_pc_fan_controller
    rtq2886b
    sbrmi
    sbtsi_temp
