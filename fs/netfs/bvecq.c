@@ -240,6 +240,8 @@ struct bvecq *bvecq_alloc_buffer2(size_t size, unsigned int pre_slots, gfp_t gfp
 			break;
 
 		unused = tail->max_slots - tail->nr_slots;
+		if (!unused)
+			continue; /* The pre-slots filled the first node. */
 
 		/* We can put pages[] at the tail of bv[] as the elements are
 		 * smaller and we won't overrun if the slots are filled in

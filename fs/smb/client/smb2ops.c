@@ -4997,8 +4997,8 @@ crypt_message(struct TCP_Server_Info *server, int num_rqst,
 /*
  * Copy data from an iterator to the pages in a bvec queue buffer.
  */
-static bool cifs_copy_iter_to_bvecq(struct iov_iter *iter, size_t size,
-				    struct bvecq *buffer)
+bool cifs_copy_iter_to_bvecq(struct iov_iter *iter, size_t size,
+			     struct bvecq *buffer)
 {
 	for (; buffer; buffer = buffer->next) {
 		for (int s = 0; s < bvecq_nr_slots_acquire(buffer); s++) {

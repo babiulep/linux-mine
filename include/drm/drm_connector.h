@@ -265,10 +265,10 @@ struct drm_hdmi_vrr_cap {
 	/** @fva: flag for Fast VActive (Quick Frame Transport) support */
 	bool fva;
 
-	/** @cnmvrr: flag for Negative M VRR support */
+	/** @mcnmvrr: flag for Negative M VRR support */
 	bool cnmvrr;
 
-	/** @cinema_vrr: flag for Cinema VRR support */
+	/** @mcinema_vrr: flag for Cinema VRR support */
 	bool cinema_vrr;
 
 	/** @mdelta: flag for limited frame-to-frame compensation support */

@@ -345,16 +345,16 @@ static noinline int __io_cqring_wait(struct io_ring_ctx *ctx, int min_events,
  * changes through a resize, which requires DEFER_TASKRUN and is done by the
  * submitter task, which io_allowed_run_tw() ensures is the waiting task.
  */
-int io_cqring_wait(struct io_ring_ctx *ctx, int min_events, u32 flags,
-		   const void __user *argp, size_t argsz)
+int io_cqring_wait(struct io_ring_ctx *ctx, unsigned int min_events, u32 flags,
+		   const void __user *argp, size_t argsz, bool tw_ran)
 {
 	struct io_rings *rings;
 
-	min_events = min_t(int, min_events, ctx->cq_entries);
+	min_events = min(min_events, ctx->cq_entries);
 
 	if (!io_allowed_run_tw(ctx))
 		return -EEXIST;
-	if (io_local_work_pending(ctx))
+	if (!tw_ran && io_local_work_pending(ctx))
 		io_run_local_work(ctx, min_events,
 				  max(IO_LOCAL_TW_DEFAULT_MAX, min_events));
 	io_run_task_work();

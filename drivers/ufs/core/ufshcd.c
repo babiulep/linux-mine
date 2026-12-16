@@ -10673,6 +10673,7 @@ out:
 		ufshcd_release(hba);
 	}
 	WRITE_ONCE(hba->pm_op_in_progress, false);
+
 	return ret;
 }
 

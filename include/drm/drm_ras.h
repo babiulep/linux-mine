@@ -82,9 +82,9 @@ struct drm_ras_node {
 
 	/** @error_counter_range: Range of valid Error IDs for this node. */
 	struct {
-		/** @error_counter_range.first: First valid Error ID. */
+		/** @first: First valid Error ID. */
 		u32 first;
-		/** @error_counter_range.last: Last valid Error ID. Mandatory entry. */
+		/** @last: Last valid Error ID. Mandatory entry. */
 		u32 last;
 	} error_counter_range;
 
