@@ -6166,7 +6166,6 @@ ahd_free(struct ahd_softc *ahd)
 #endif
 	kfree(ahd->name);
 	kfree(ahd->seep_config);
-	kfree(ahd->critical_sections);
 	kfree(ahd->saved_stack);
 	kfree(ahd);
 	return;
