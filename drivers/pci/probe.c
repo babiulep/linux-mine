@@ -2223,7 +2223,6 @@ int pci_setup_device(struct pci_dev *dev)
 free_name:
 	pci_liveupdate_cleanup_device(dev);
 	kfree_const(dev->dev.kobj.name);
-	pci_liveupdate_cleanup_device(dev);
 	pci_release_of_node(dev);
 	return err;
 }
