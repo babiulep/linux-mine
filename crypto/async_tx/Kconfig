@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0
+# DEPRECATED: new code should use the dmaengine API directly
 config ASYNC_CORE
-	tristate "Async tx core (DEPRECATED)"
+	tristate
 
 config ASYNC_MEMCPY
 	tristate

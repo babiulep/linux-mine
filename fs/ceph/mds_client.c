@@ -3119,7 +3119,7 @@ retry:
 	else
 		path_info->vino.snap = CEPH_NOSNAP;
 
-	doutc(cl, "on %p %d built %llx '%.*s'\n", dentry, d_count(dentry),
+	doutc(cl, "on %p %lu built %llx '%.*s'\n", dentry, d_count(dentry),
 	      base, PATH_MAX - 1 - pos, path + pos);
 	return path + pos;
 }
@@ -5061,8 +5061,8 @@ static struct dentry* d_find_primary(struct inode *inode)
 
 	if (S_ISDIR(inode->i_mode)) {
 		alias = hlist_entry(inode->i_dentry.first, struct dentry, d_alias);
-		if (!IS_ROOT(alias))
-			dn = dget(alias);
+		if (!IS_ROOT(alias) && dget_alias_ilocked(alias))
+			dn = alias;
 		goto out_unlock;
 	}
 
