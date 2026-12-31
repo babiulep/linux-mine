@@ -1136,6 +1136,8 @@ static void io_req_task_cancel(struct io_tw_req tw_req, io_tw_token_t tw)
 
 	io_tw_lock(req->ctx, tw);
 	io_req_defer_failed(req, req->cqe.res);
+	/* io-wq may still hold a request ref, don't leave the file to the flush */
+	io_req_put_file(req, req->ctx->flags & IORING_SETUP_SQPOLL);
 }
 
 void io_req_task_submit(struct io_tw_req tw_req, io_tw_token_t tw)
@@ -1670,6 +1672,17 @@ void io_wq_free_work(struct io_wq_work *work)
 	io_free_req(container_of(work, struct io_kiocb, work));
 }
 
+/*
+ * Drop the file before the failure is posted, to keep the behavior consistent
+ * between io-wq and normaly submit.
+ */
+static void io_wq_fail_req(struct io_kiocb *req, int ret, bool sync)
+{
+	if (!(req->flags & REQ_F_POLLED))
+		io_req_put_file(req, sync);
+	io_req_task_queue_fail(req, ret);
+}
+
 void io_wq_submit_work(struct io_wq_work *work)
 {
 	struct io_kiocb *req = container_of(work, struct io_kiocb, work);
@@ -1688,14 +1701,25 @@ void io_wq_submit_work(struct io_wq_work *work)
 	/* either cancelled or io-wq is dying, so don't touch tctx->iowq */
 	if (atomic_read(&work->flags) & IO_WQ_WORK_CANCEL) {
 fail:
-		io_req_put_file(req, false);
-		io_req_task_queue_fail(req, err);
+		io_wq_fail_req(req, err, false);
 		return;
 	}
 	if (!io_assign_file(req, def, issue_flags)) {
 		err = -EBADF;
 		atomic_or(IO_WQ_WORK_CANCEL, &work->flags);
 		goto fail;
+	}
+
+	/*
+	 * The first issue attempt may block, or may only arm poll for a
+	 * multishot request and never get to __io_issue_sqe(). Start a
+	 * linked timeout before either.
+	 */
+	if (req->flags & REQ_F_ARM_LTIMEOUT) {
+		struct io_kiocb *link = __io_prep_linked_timeout(req);
+
+		if (link)
+			io_queue_linked_timeout(link);
 	}
 
 	/*
@@ -1764,10 +1788,8 @@ fail:
 	} while (1);
 
 	/* avoid locking problems by failing it from a clean context */
-	if (ret) {
-		io_req_put_file(req, true);
-		io_req_task_queue_fail(req, ret);
-	}
+	if (ret)
+		io_wq_fail_req(req, ret, true);
 }
 
 inline struct file *io_file_get_fixed(struct io_kiocb *req, int fd,

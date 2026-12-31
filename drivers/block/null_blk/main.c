@@ -1027,6 +1027,8 @@ static int null_flush_cache_page(struct nullb *nullb, struct nullb_page *c_page,
 {
 	int i;
 	unsigned int offset;
+	unsigned int chunk = min_t(unsigned int, nullb->dev->blocksize,
+				   PAGE_SIZE);
 	struct nullb_page *t_page;
 	void *dst, *src;
 
@@ -1050,11 +1052,10 @@ static int null_flush_cache_page(struct nullb *nullb, struct nullb_page *c_page,
 	dst = kmap_local_page(t_page->page);
 
 	for (i = 0; i < PAGE_SECTORS;
-			i += (nullb->dev->blocksize >> SECTOR_SHIFT)) {
+			i += (chunk >> SECTOR_SHIFT)) {
 		if (test_bit(i, c_page->bitmap)) {
 			offset = (i << SECTOR_SHIFT);
-			memcpy(dst + offset, src + offset,
-				nullb->dev->blocksize);
+			memcpy(dst + offset, src + offset, chunk);
 			__set_bit(i, t_page->bitmap);
 		}
 	}
@@ -1211,11 +1212,12 @@ blk_status_t null_handle_discard(struct nullb_device *dev,
 {
 	struct nullb *nullb = dev->nullb;
 	size_t n = nr_sectors << SECTOR_SHIFT;
+	size_t step = min_t(size_t, dev->blocksize, PAGE_SIZE);
 	size_t temp;
 
 	spin_lock_irq(&nullb->lock);
 	while (n > 0) {
-		temp = min_t(size_t, n, dev->blocksize);
+		temp = min(n, step);
 		null_free_sector(nullb, sector, false);
 		if (null_cache_active(nullb))
 			null_free_sector(nullb, sector, true);
@@ -1612,8 +1614,6 @@ static int null_poll(struct blk_mq_hw_ctx *hctx, struct io_comp_batch *iob)
 		req = list_first_entry(&list, struct request, queuelist);
 		list_del_init(&req->queuelist);
 		cmd = blk_mq_rq_to_pdu(req);
-		cmd->error = null_process_cmd(cmd, req_op(req), blk_rq_pos(req),
-						blk_rq_sectors(req));
 		if (!blk_mq_add_to_batch(req, iob, cmd->error != BLK_STS_OK,
 					 blk_mq_end_request_batch))
 			blk_mq_end_request(req, cmd->error);
@@ -1696,14 +1696,24 @@ static blk_status_t null_queue_rq(struct blk_mq_hw_ctx *hctx,
 			return sts;
 	}
 
-	blk_mq_start_request(rq);
-
 	if (is_poll) {
+		/*
+		 * iocb_bio_iopoll() calls null_poll() with the RCU read lock
+		 * held, so the request is processed here and null_poll() only
+		 * completes it. Process it before starting it, because
+		 * null_timeout_rq() expects a started request to be on the
+		 * poll list.
+		 */
+		cmd->error = null_process_cmd(cmd, req_op(rq), sector,
+					      nr_sectors);
+		blk_mq_start_request(rq);
 		spin_lock(&nq->poll_lock);
 		list_add_tail(&rq->queuelist, &nq->poll_list);
 		spin_unlock(&nq->poll_lock);
 		return BLK_STS_OK;
 	}
+
+	blk_mq_start_request(rq);
 	if (cmd->fake_timeout)
 		return BLK_STS_OK;
 
@@ -1898,6 +1908,13 @@ static int null_validate_conf(struct nullb_device *dev)
 			       (sector_t)(SZ_1M >> SECTOR_SHIFT), &nr_sectors) ||
 	    nr_sectors > BLK_DEV_MAX_SECTORS) {
 		pr_err("Device size is too large\n");
+		return -EINVAL;
+	}
+
+	if (dev->max_sectors &&
+	    (dev->max_sectors < PAGE_SECTORS ||
+	     dev->max_sectors < (dev->blocksize >> SECTOR_SHIFT))) {
+		pr_err("max_sectors is too small\n");
 		return -EINVAL;
 	}
 

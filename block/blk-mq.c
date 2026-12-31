@@ -1439,7 +1439,14 @@ void blk_mq_start_request(struct request *rq)
 	WARN_ON_ONCE(blk_mq_rq_state(rq) != MQ_RQ_IDLE);
 
 	blk_add_timer(rq);
-	WRITE_ONCE(rq->state, MQ_RQ_IN_FLIGHT);
+	/*
+	 * Order the rq->deadline store in blk_add_timer() before publishing
+	 * MQ_RQ_IN_FLIGHT. Pairs with smp_load_acquire() in
+	 * blk_mq_req_expired(), so that the timeout handler can never observe
+	 * MQ_RQ_IN_FLIGHT together with a stale (e.g. zeroed) deadline and
+	 * time out a request that was just started.
+	 */
+	smp_store_release(&rq->state, MQ_RQ_IN_FLIGHT);
 	rq->mq_hctx->tags->rqs[rq->tag] = rq;
 
 	if (blk_integrity_rq(rq) && req_op(rq) == REQ_OP_WRITE)
@@ -1737,7 +1744,8 @@ static bool blk_mq_req_expired(struct request *rq, struct blk_expired_data *expi
 {
 	unsigned long deadline;
 
-	if (blk_mq_rq_state(rq) != MQ_RQ_IN_FLIGHT)
+	/* Pairs with smp_store_release() in blk_mq_start_request(). */
+	if (smp_load_acquire(&rq->state) != MQ_RQ_IN_FLIGHT)
 		return false;
 	if (rq->rq_flags & RQF_TIMED_OUT)
 		return false;
@@ -2140,9 +2148,9 @@ static enum prep_dispatch blk_mq_prep_dispatch_rq(struct request *rq,
 	return PREP_DISPATCH_OK;
 }
 
-/* release all allocated budgets before calling to blk_mq_dispatch_rq_list */
-static void blk_mq_release_budgets(struct request_queue *q,
-		struct list_head *list)
+/* release the budgets and driver tags of requests that were not dispatched */
+static void blk_mq_release_budgets_and_tags(struct request_queue *q,
+					    struct list_head *list)
 {
 	struct request *rq;
 
@@ -2151,6 +2159,7 @@ static void blk_mq_release_budgets(struct request_queue *q,
 
 		if (budget_token >= 0)
 			blk_mq_put_dispatch_budget(q, budget_token);
+		blk_mq_put_driver_tag(rq);
 	}
 }
 
@@ -2240,11 +2249,12 @@ out:
 			blk_mq_is_shared_tags(hctx->flags));
 
 		/*
-		 * If the caller allocated budgets, free the budgets of the
-		 * requests that have not yet been passed to the block driver.
+		 * If the caller allocated budgets and driver tags, free those
+		 * of the requests that have not yet been passed to the block
+		 * driver. The refused request may need one of these tags.
 		 */
 		if (!get_budget)
-			blk_mq_release_budgets(q, list);
+			blk_mq_release_budgets_and_tags(q, list);
 
 		spin_lock(&hctx->lock);
 		list_splice_tail_init(list, &hctx->dispatch);
